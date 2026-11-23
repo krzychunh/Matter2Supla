@@ -90,12 +90,17 @@ static void health_task(void *unused)
         log_backbone_indices();
         const size_t internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        const size_t internalMin = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         const size_t dma = heap_caps_get_free_size(MALLOC_CAP_DMA);
         const size_t dmaLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+        const size_t dmaMin = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA);
         const size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        const size_t psramMin = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
         ESP_LOGI(TAG, "M2S_THREAD_ROLE=%s M2S_HEAP internal=%u KiB largest=%u KiB DMA=%u B DMA_largest=%u B psram=%u KiB",
                  role, (unsigned)(internal / 1024), (unsigned)(largest / 1024),
                  (unsigned)dma, (unsigned)dmaLargest, (unsigned)(psram / 1024));
+        ESP_LOGI("M2S_S717", "HEAP_MIN internal=%u KiB DMA=%u B psram=%u KiB",
+                 (unsigned)(internalMin / 1024), (unsigned)dmaMin, (unsigned)(psramMin / 1024));
         vTaskDelay(pdMS_TO_TICKS(30000));
     }
 }

@@ -52,7 +52,9 @@ void controller_task(void *)
 #if CONFIG_ENABLE_ESP32_BLE_CONTROLLER
 std::atomic_bool s_pair_busy{false};
 std::atomic_uint s_pair_node{0};
-std::atomic_int s_pair_result{0}; // 0 idle, 1 pending, 2 success, 3 failure
+std::atomic_int s_pair_result{0}; // 0 idle, 1 pending, 2 success, 3 failure, 4 cancelled
+std::atomic_bool s_pair_cancel_requested{false};
+std::atomic_bool s_pair_dispatched{false};
 struct PairRequest {
     uint64_t node;
     uint32_t pin;
@@ -70,8 +72,10 @@ void wipe_secret(void *data, size_t length)
 
 void pair_failed()
 {
+    if (!s_pair_busy.load()) return;
     m2s_devices_pair_finished(s_pair_node.load(),3);
-    s_pair_result.store(3);
+    s_pair_result.store(s_pair_cancel_requested.load() ? 4 : 3);
+    s_pair_dispatched.store(false);
     s_pair_busy.store(false);
 }
 
@@ -85,18 +89,20 @@ void pair_pase_done(CHIP_ERROR err)
     }
 }
 
-void pair_success(chip::ScopedNodeId)
+void pair_success(chip::ScopedNodeId id)
 {
+    if (!s_pair_busy.load() || id.GetNodeId() != s_pair_node.load()) return;
     ESP_LOGI(TAG, "M2S_PAIR_RESULT=SUCCESS");
     m2s_devices_pair_finished(s_pair_node.load(),2);
     s_pair_result.store(2);
     s_pair_busy.store(false);
 }
 
-void pair_failure(chip::ScopedNodeId, CHIP_ERROR err,
+void pair_failure(chip::ScopedNodeId id, CHIP_ERROR err,
                   chip::Controller::CommissioningStage stage,
                   std::optional<chip::Credentials::AttestationVerificationResult>)
 {
+    if (!s_pair_busy.load() || id.GetNodeId() != s_pair_node.load()) return;
     ESP_LOGE(TAG, "M2S_PAIR_RESULT=FAILURE stage=%d error=%s",
              static_cast<int>(stage), chip::ErrorStr(err));
     pair_failed();
@@ -179,9 +185,14 @@ void pair_thread_task(void *)
             callbacks.commissioning_failure_callback = pair_failure;
             esp_matter::controller::pairing_command::get_instance().set_callbacks(callbacks);
 
-            result = esp_matter::controller::pairing_command::pairing_ble_thread(
-                request.node, request.pin, request.discriminator,
-                dataset.mTlvs, dataset.mLength);
+            if (!s_pair_cancel_requested.load()) {
+                s_pair_dispatched.store(true);
+                result = esp_matter::controller::pairing_command::pairing_ble_thread(
+                    request.node, request.pin, request.discriminator,
+                    dataset.mTlvs, dataset.mLength);
+            } else {
+                ESP_LOGW(TAG, "Pairing cancelled before commissioning dispatch");
+            }
         }
 
         // AutoCommissioner copies Dataset into its own buffer.
@@ -209,6 +220,8 @@ int submit_pair(uint64_t node, uint32_t pin, uint16_t discriminator)
     if (s_pair_busy.exchange(true)) {
         return ESP_ERR_INVALID_STATE;
     }
+    s_pair_cancel_requested.store(false);
+    s_pair_dispatched.store(false);
     s_pair_node.store(static_cast<uint32_t>(node));
     s_pair_result.store(1);
     s_pair_request = {node, pin, discriminator};
@@ -218,6 +231,34 @@ int submit_pair(uint64_t node, uint32_t pin, uint16_t discriminator)
         return ESP_ERR_NO_MEM;
     }
     ESP_LOGW(TAG, "Pairing requested; commissioning may write NVS");
+    return ESP_OK;
+}
+
+int submit_pair_cancel()
+{
+    if (!s_pair_busy.load()) return ESP_ERR_INVALID_STATE;
+    s_pair_cancel_requested.store(true);
+
+    // Serialize with the worker's pairing dispatch on the CHIP stack lock.
+    esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+    if (!s_pair_busy.load()) return ESP_OK;
+    if (!s_pair_dispatched.load()) {
+        // Worker will see the flag and end the queued attempt.
+        ESP_LOGW(TAG, "Cancellation queued before pairing dispatch");
+        return ESP_OK;
+    }
+
+    auto *commissioner =
+        esp_matter::controller::matter_controller_client::get_instance().get_commissioner();
+    if (!commissioner) return ESP_ERR_INVALID_STATE;
+    CHIP_ERROR err = commissioner->StopPairing(static_cast<chip::NodeId>(s_pair_node.load()));
+    if (err != CHIP_NO_ERROR) {
+        ESP_LOGE(TAG, "StopPairing failed: %s", chip::ErrorStr(err));
+        return ESP_FAIL;
+    }
+    // StopPairing succeeded; callbacks may already have completed the operation.
+    if (s_pair_busy.load()) pair_failed();
+    ESP_LOGW(TAG, "M2S_PAIR_RESULT=CANCELLED");
     return ESP_OK;
 }
 
@@ -365,6 +406,15 @@ extern "C" int m2s_matter_request_pair(uint64_t node, uint32_t pin,
     (void)node;
     (void)pin;
     (void)discriminator;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+extern "C" int m2s_matter_request_pair_cancel(void)
+{
+#if CONFIG_ENABLE_ESP32_BLE_CONTROLLER
+    return submit_pair_cancel();
+#else
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 }

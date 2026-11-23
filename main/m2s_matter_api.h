@@ -16,6 +16,7 @@ typedef struct {
 
 int m2s_matter_request_start(void);
 int m2s_matter_request_pair(uint64_t node, uint32_t pin, uint16_t discriminator);
+int m2s_matter_request_pair_cancel(void);
 void m2s_matter_get_status(m2s_matter_status_t *status);
 
 #ifdef __cplusplus

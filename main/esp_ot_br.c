@@ -1,4 +1,5 @@
 #include "m2s_supla.h"
+#include "m2s_diag.h"
 void m2s_readings_init(void);
 /*
  * SPDX-FileCopyrightText: 2021-2026 Espressif Systems (Shanghai) CO LTD
@@ -97,9 +98,15 @@ void app_main(void)
         .max_fds = max_eventfd,
     };
     ESP_ERROR_CHECK(esp_vfs_eventfd_register(&eventfd_config));
+    m2s_diag_boot();
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+    // S7.17: fail at compile time instead of silently using only 10 mDNS services.
+#if !defined(CONFIG_MDNS_MAX_SERVICES) || CONFIG_MDNS_MAX_SERVICES < 24
+#error "S7.17 requires CONFIG_MDNS_MAX_SERVICES >= 24"
+#endif
+    ESP_LOGI("M2S_S717", "MDNS_MAX_SERVICES=%d", CONFIG_MDNS_MAX_SERVICES);
     ESP_ERROR_CHECK(mdns_init());
     ESP_ERROR_CHECK(mdns_hostname_set("esp-ot-br"));
 #if CONFIG_OPENTHREAD_SUPPORT_HW_RESET_RCP

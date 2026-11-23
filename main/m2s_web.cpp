@@ -1,3 +1,6 @@
+#include "m2s_memtrace.h"
+#include <stdarg.h>
+#include <stdio.h>
 // Local configuration and Matter commissioning panel.
 #include "m2s_web.h"
 #include "m2s_network.h"
@@ -14,6 +17,7 @@
 #include "cJSON.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
+#include "m2s_diag.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -762,6 +766,18 @@ $('networks').onchange=()=>{$('ssid').value=$('networks').value};refresh();setIn
 })();
 </script></body></html>
 )M2SHTML";
+// M2S-S717-HTTP-PSRAM-FIX1 - use external RAM for cJSON nodes and serialized replies.
+
+// All cJSON memory is owned by the cJSON allocator hooks.  Install once during
+// m2s_web_init, before starting the HTTP server.  Strict external-RAM allocation
+// keeps short-lived JSON nodes out of scarce INTERNAL/DMA-capable heap.
+static void *m2s_json_psram_malloc(size_t bytes) {
+    return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+static void m2s_json_psram_free(void *ptr) {
+    heap_caps_free(ptr);
+}
+
 static esp_err_t json_reply(httpd_req_t *req,cJSON *object,const char *status="200 OK"){
     if(!object)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"JSON allocation failed");
     char *encoded=cJSON_PrintUnformatted(object);cJSON_Delete(object);
@@ -921,16 +937,156 @@ static cJSON *readings_json(const m2s_readings_t &r){
  if(r.battery_valid){cJSON_AddNumberToObject(j,"battery_percent",r.battery_raw/2.0);cJSON_AddNumberToObject(j,"battery_age_s",(now-r.battery_received_us)/1000000);}
  return j;
 }
+// S7.17 RC2 - lightweight endpoint. Unlike /api/status, this does not build cJSON
+// snapshots or serialize sensor lists. The single HTTP worker may still be blocked
+// elsewhere: the endpoint is a probe, NOT an independent recovery thread.
+static esp_err_t health_get(httpd_req_t *req){
+    if(!allowed_host(req))return error_reply(req,"Nieprawidlowy adres.","403 Forbidden");
+    char body[512];
+    const int n=snprintf(body,sizeof(body),
+      "{\"firmware\":\"0.9.3-s7.17-rc2\",\"uptime_s\":%lld,"
+      "\"internal_free_bytes\":%u,\"internal_largest_bytes\":%u,"
+      "\"dma_free_bytes\":%u,\"dma_largest_bytes\":%u,"
+      "\"psram_free_bytes\":%u,\"alloc_fail_count\":%lu,"
+      "\"alloc_fail_last_size\":%u,\"alloc_fail_last_caps\":%lu}",
+      (long long)(esp_timer_get_time()/1000000LL),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+      (unsigned long)m2s_diag_alloc_fail_count(),
+      (unsigned)m2s_diag_alloc_fail_last_size(),
+      (unsigned long)m2s_diag_alloc_fail_last_caps());
+    if(n<0 || (size_t)n>=sizeof(body))return ESP_FAIL;
+    httpd_resp_set_type(req,"application/json; charset=utf-8");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    return httpd_resp_send(req,body,n);
+}
+
+// M2S-S717-RC31-MEMTRACE-HTTP: read-only endpoint, no cJSON / no new task.
+// All heap figures are taken at HTTP request time, NOT at alloc-failure time.
+static esp_err_t memtrace_http_printf(httpd_req_t *req, const char *format, ...)
+{
+    char out[384];
+    va_list ap;
+    va_start(ap,format);
+    const int n=vsnprintf(out,sizeof(out),format,ap);
+    va_end(ap);
+    if(n<0 || (size_t)n>=sizeof(out)) return ESP_FAIL;
+    return httpd_resp_send_chunk(req,out,n);
+}
+
+static esp_err_t memtrace_http_get(httpd_req_t *req)
+{
+    if(!allowed_host(req)) return error_reply(req,"Nieprawidlowy adres.","403 Forbidden");
+    m2s_memtrace_snapshot_t snapshot{};
+    if(!m2s_memtrace_snapshot(&snapshot)) {
+        httpd_resp_set_status(req,"503 Service Unavailable");
+        return httpd_resp_send(req,"Trace busy - retry",HTTPD_RESP_USE_STRLEN);
+    }
+    httpd_resp_set_type(req,"application/json; charset=utf-8");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    const int64_t now_us=esp_timer_get_time();
+    esp_err_t err=memtrace_http_printf(req,
+        "{\"schema\":\"s7.17-rc3.2\",\"uptime_s\":%lld,"
+        "\"alloc_fail_count\":%lu,\"alloc_fail_last_size\":%lu,\"alloc_fail_last_caps\":%lu,",
+        (long long)(now_us/1000000LL),
+        (unsigned long)m2s_diag_alloc_fail_count(),
+        (unsigned long)m2s_diag_alloc_fail_last_size(),
+        (unsigned long)m2s_diag_alloc_fail_last_caps());
+    if(err!=ESP_OK) return err;
+    err=memtrace_http_printf(req,
+        "\"trace_recorded_total\":%lu,\"trace_drained_total\":%lu,"
+        "\"trace_contention_drops\":%lu,\"trace_tick_calls\":%lu,"
+        "\"trace_capacity\":%u,\"trace_visible_events\":%lu,",
+        (unsigned long)snapshot.recorded_total,
+        (unsigned long)snapshot.drained_total,
+        (unsigned long)snapshot.contention_drops,
+        (unsigned long)snapshot.tick_calls,
+        (unsigned)M2S_MEMTRACE_MAX_EVENTS,
+        (unsigned long)snapshot.event_count);
+    if(err!=ESP_OK) return err;
+    // M2S-S717-RC32-ALLOC-CONTEXT - current/request-time stats for the EXACT requested capabilities.
+    err=memtrace_http_printf(req,
+        "\"sample_caps_0x80c_free_bytes\":%lu,\"sample_caps_0x80c_largest_bytes\":%lu,",
+        (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA|MALLOC_CAP_8BIT),
+        (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA|MALLOC_CAP_8BIT));
+    if(err!=ESP_OK) return err;
+    err=memtrace_http_printf(req,
+        "\"sample_dma_free_bytes\":%lu,\"sample_dma_largest_bytes\":%lu,"
+        "\"sample_internal_free_bytes\":%lu,\"sample_internal_largest_bytes\":%lu,\"events\":[",
+        (unsigned long)heap_caps_get_free_size(MALLOC_CAP_DMA),
+        (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_DMA),
+        (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+        (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+    if(err!=ESP_OK) return err;
+    for(uint32_t i=0;i<snapshot.event_count;++i) {
+        const m2s_memtrace_event_t &e=snapshot.events[i];
+        // Function-name only; allow safe ASCII characters to keep JSON valid.
+        char api[33]{};
+        if(e.api) {
+            unsigned j=0;
+            while(j<sizeof(api)-1 && e.api[j]) {
+                const char c=e.api[j];
+                api[j]=((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+                        (c>='0'&&c<='9')||c=='_'||c=='.') ? c : '_';
+                ++j;
+            }
+        }
+        const long long age_ms=now_us>=e.event_us ?
+            (long long)((now_us-e.event_us)/1000LL) : -1LL;
+        // M2S-S717-RC32-ALLOC-CONTEXT - preserve existing JSON fields, extend each event with task and previous sample.
+        err=memtrace_http_printf(req,
+            "%s{\"seq\":%lu,\"size\":%lu,\"caps\":%lu,\"caps_hex\":\"0x%08lx\","
+            "\"api\":\"%s\",\"event_us\":%lld,\"age_ms\":%lld,",
+            i?",":"",(unsigned long)e.seq,(unsigned long)e.size,
+            (unsigned long)e.caps,(unsigned long)e.caps,
+            api,(long long)e.event_us,age_ms);
+        if(err!=ESP_OK) return err;
+        char task[sizeof(e.task_name)]{};
+        for(unsigned j=0;j+1<sizeof(task) && e.task_name[j];++j) {
+            const char c=e.task_name[j];
+            task[j]=((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+                     (c>='0'&&c<='9')||c=='_'||c=='-'||c=='.') ? c : '_';
+        }
+        const long long probe_age_ms = e.pre_probe_us && e.event_us>=e.pre_probe_us ?
+            (long long)((e.event_us-e.pre_probe_us)/1000LL) : -1LL;
+        err=memtrace_http_printf(req,
+            "\"task\":\"%s\",\"isr\":%u,\"pre_probe_us\":%lld,\"pre_probe_age_ms\":%lld,"
+            "\"pre_caps_free_bytes\":%lu,\"pre_caps_largest_bytes\":%lu}",
+            task,(unsigned)e.isr,(long long)e.pre_probe_us,probe_age_ms,
+            (unsigned long)e.pre_caps_free_bytes,(unsigned long)e.pre_caps_largest_bytes);
+        if(err!=ESP_OK) return err;
+    }
+    err=memtrace_http_printf(req,"]}");
+    if(err!=ESP_OK) return err;
+    return httpd_resp_send_chunk(req,nullptr,0);
+}
+// End M2S-S717-RC31-MEMTRACE-HTTP endpoint.
+
 static esp_err_t status_get(httpd_req_t *req){
     if(!allowed_host(req))return error_reply(req,"Nieprawidlowy adres panelu.","403 Forbidden");
     cJSON *j=cJSON_CreateObject();if(!j)return json_reply(req,nullptr);
-    cJSON_AddStringToObject(j,"firmware","0.9.3-stage11e-myggebett-rt1");cJSON_AddStringToObject(j,"token",token);
+    cJSON_AddStringToObject(j,"firmware","0.9.3-s7.17-rc2");cJSON_AddStringToObject(j,"token",token);
     const char *role="unavailable";
     if(esp_openthread_lock_acquire(pdMS_TO_TICKS(100))){otInstance *instance=esp_openthread_get_instance();if(instance)role=role_name(otThreadGetDeviceRole(instance));esp_openthread_lock_release();}
     cJSON_AddStringToObject(j,"thread_role",role);
     cJSON_AddNumberToObject(j,"internal_kib",heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)/1024);
     cJSON_AddNumberToObject(j,"largest_kib",heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)/1024);
     cJSON_AddNumberToObject(j,"psram_kib",heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024);
+    // S7.17: lightweight read-only health diagnostics (no heap tracing in production).
+    cJSON_AddNumberToObject(j,"internal_free_bytes",heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+    cJSON_AddNumberToObject(j,"internal_min_kib",heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)/1024);
+    cJSON_AddNumberToObject(j,"largest_free_bytes",heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+    cJSON_AddNumberToObject(j,"dma_free_bytes",heap_caps_get_free_size(MALLOC_CAP_DMA));
+    cJSON_AddNumberToObject(j,"dma_largest_bytes",heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+    cJSON_AddNumberToObject(j,"dma_min_bytes",heap_caps_get_minimum_free_size(MALLOC_CAP_DMA));
+    cJSON_AddNumberToObject(j,"psram_min_kib",heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)/1024);
+    cJSON_AddStringToObject(j,"reset_reason",m2s_diag_reset_reason());
+    cJSON_AddNumberToObject(j,"reset_reason_code",m2s_diag_reset_code());
+    cJSON_AddBoolToObject(j,"reset_planned",m2s_diag_was_planned());
+    cJSON_AddStringToObject(j,"reset_planned_cause",m2s_diag_planned_reason());
     cJSON_AddNumberToObject(j,"uptime_s",esp_timer_get_time()/1000000LL);
     m2s_network_status_t net{};m2s_network_status(&net);
     // Keep the useful fields from the old diagnostics API.
@@ -1046,7 +1202,14 @@ static esp_err_t post_handler(httpd_req_t *req){
     cJSON *j=receive_json(req);if(!j)return error_reply(req,"Nieprawidlowe dane formularza.");
     m2s_matter_status_t ms{};m2s_matter_get_status(&ms);m2s_network_status_t ns{};m2s_network_status(&ns);
     m2s_readings_t current_read{};m2s_readings_snapshot(&current_read);
-    if(current_read.busy && strcmp(req->uri,"/api/matter/pair/cancel")!=0 && strcmp(req->uri,"/api/wifi/scan")!=0){cJSON_Delete(j);return error_reply(req,"Trwa odczyt czujnika. Poczekaj na zakonczenie.","409 Conflict");}
+    // M2S-S717-PRIORITY-OPS-V1: control operations are not blocked by in-flight sensor polling.
+    const bool m2s_read_priority_request =
+        strcmp(req->uri,"/api/matter/pair/cancel")==0 ||
+        strcmp(req->uri,"/api/factory-reset")==0 ||
+        (strcmp(req->uri,"/api/matter/read-control")==0 &&
+         string_field(j,"action") &&
+         strcmp(string_field(j,"action"),"pause")==0);
+    if(current_read.busy && !m2s_read_priority_request && strcmp(req->uri,"/api/matter/pair/cancel")!=0 && strcmp(req->uri,"/api/wifi/scan")!=0){cJSON_Delete(j);return error_reply(req,"Trwa odczyt czujnika. Poczekaj na zakonczenie.","409 Conflict");}
     esp_err_t result=ESP_ERR_INVALID_ARG;uint32_t node=0;
     if(strcmp(req->uri,"/api/wifi")==0){if(ms.pair_busy)result=ESP_ERR_INVALID_STATE;else result=m2s_network_apply(string_field(j,"ssid"),string_field(j,"password"));}
     else if(strcmp(req->uri,"/api/wifi/scan")==0){result=(ms.pair_busy || m2s_ble_scan_active()) ? ESP_ERR_INVALID_STATE :
@@ -1109,7 +1272,7 @@ static esp_err_t post_handler(httpd_req_t *req){
     }
     else if(strcmp(req->uri,"/api/matter/read-control")==0){
         const char *action=string_field(j,"action");
-        if(!action || ms.pair_busy || ns.testing)result=ESP_ERR_INVALID_STATE;
+        if(!action || ns.testing || (ms.pair_busy && strcmp(action,"pause")!=0))result=ESP_ERR_INVALID_STATE;
         else if(strcmp(action,"pause")==0){m2s_readings_set_paused(true);result=ESP_OK;}
         else if(strcmp(action,"run_all")==0){result=ms.ready?m2s_readings_run_all():ESP_ERR_INVALID_STATE;}
         else result=ESP_ERR_INVALID_ARG;
@@ -1206,12 +1369,17 @@ static void start_server(){
     httpd_config_t config=HTTPD_DEFAULT_CONFIG();config.stack_size=8192;config.max_uri_handlers=20;config.max_open_sockets=3;config.lru_purge_enable=true;config.recv_wait_timeout=3;config.send_wait_timeout=5;
     if(httpd_start(&server,&config)!=ESP_OK){server=nullptr;ESP_LOGE(TAG,"HTTP start failed");return;}
     struct Route{const char *path;httpd_method_t method;esp_err_t(*handler)(httpd_req_t*);};
-    const Route routes[]={{"/",HTTP_GET,index_get},{"/api/status",HTTP_GET,status_get},{"/api/wifi/scan",HTTP_GET,scan_get},{"/api/matter/ble-scan",HTTP_GET,matter_ble_scan_get},{"/api/wifi",HTTP_POST,post_handler},{"/api/wifi/scan",HTTP_POST,post_handler},{"/api/matter/ble-scan",HTTP_POST,post_handler},{"/api/matter/start",HTTP_POST,post_handler},{"/api/matter/pair",HTTP_POST,post_handler},{"/api/matter/pair/cancel",HTTP_POST,post_handler},{"/api/matter/read",HTTP_POST,post_handler},{"/api/matter/read-control",HTTP_POST,post_handler},{"/api/matter/poll-interval",HTTP_POST,post_handler},{"/api/devices/adopt",HTTP_POST,post_handler},{"/api/supla/config",HTTP_POST,post_handler},{"/api/supla/add-sensor",HTTP_POST,post_handler},{"/api/devices/remove",HTTP_POST,post_handler},{"/api/factory-reset",HTTP_POST,post_handler}};
+    const Route routes[]={{"/",HTTP_GET,index_get},{"/api/health",HTTP_GET,health_get},{"/api/diagnostics/memory",HTTP_GET,memtrace_http_get},{"/api/status",HTTP_GET,status_get},{"/api/wifi/scan",HTTP_GET,scan_get},{"/api/matter/ble-scan",HTTP_GET,matter_ble_scan_get},{"/api/wifi",HTTP_POST,post_handler},{"/api/wifi/scan",HTTP_POST,post_handler},{"/api/matter/ble-scan",HTTP_POST,post_handler},{"/api/matter/start",HTTP_POST,post_handler},{"/api/matter/pair",HTTP_POST,post_handler},{"/api/matter/pair/cancel",HTTP_POST,post_handler},{"/api/matter/read",HTTP_POST,post_handler},{"/api/matter/read-control",HTTP_POST,post_handler},{"/api/matter/poll-interval",HTTP_POST,post_handler},{"/api/devices/adopt",HTTP_POST,post_handler},{"/api/supla/config",HTTP_POST,post_handler},{"/api/supla/add-sensor",HTTP_POST,post_handler},{"/api/devices/remove",HTTP_POST,post_handler},{"/api/factory-reset",HTTP_POST,post_handler}};
     for(const auto &r:routes){httpd_uri_t uri{};uri.uri=r.path;uri.method=r.method;uri.handler=r.handler;if(httpd_register_uri_handler(server,&uri)!=ESP_OK){httpd_stop(server);server=nullptr;ESP_LOGE(TAG,"HTTP registration failed");return;}}
     ESP_LOGI(TAG,"Configuration panel ready, port 80");
 }
 static void network_event(void*,esp_event_base_t base,int32_t id,void*){if((base==IP_EVENT && id==IP_EVENT_STA_GOT_IP)||(base==WIFI_EVENT && id==WIFI_EVENT_AP_START))start_server();}
 extern "C" void m2s_web_init(){
+    cJSON_Hooks m2s_json_hooks{};
+    m2s_json_hooks.malloc_fn = m2s_json_psram_malloc;
+    m2s_json_hooks.free_fn = m2s_json_psram_free;
+    cJSON_InitHooks(&m2s_json_hooks); // global cJSON allocator; no in-flight cJSON at boot
+
     uint8_t random[16];esp_fill_random(random,sizeof(random));for(unsigned i=0;i<16;i++)snprintf(token+i*2,3,"%02x",random[i]);
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,network_event,nullptr));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT,WIFI_EVENT_AP_START,network_event,nullptr));
