@@ -849,8 +849,7 @@ extern "C" esp_err_t m2s_supla_add_sensor(uint32_t node,uint8_t type,uint16_t en
  if(!seen)return ESP_ERR_INVALID_STATE;
  xSemaphoreTake(config_guard,portMAX_DELAY);
  if(slots_corrupt||state.restart_required||slot_store->count>=M2S_SUPLA_EXTRA_LIMIT||
-    !config.enabled||!config.node||
-    (node==config.node && type==M2S_SUPLA_SENSOR_TH)){xSemaphoreGive(config_guard);return ESP_ERR_INVALID_STATE;}
+    !config.enabled||!config.node){xSemaphoreGive(config_guard);return ESP_ERR_INVALID_STATE;}
  // Reserve internal memory for Matter, SRPC/TLS and Thread. Hard-limit is
  // the SUPLA protocol; available RAM may force an earlier stop.
  if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<10000 ||
@@ -1002,7 +1001,8 @@ static void m2s_supla_discover_all(){
   const unsigned count=m2s_stage11e_detect_slots(r,now,found,4);
   for(unsigned j=0;j<count;j++){
    const auto &slot=found[j];
-   if(slot.node==st.node&&slot.type==M2S_SUPLA_SENSOR_TH)continue;
+   // S7.18: no implicit TH channel 0 exists. The configured primary node
+   // must also get a normal explicit TH slot; keep all previous slots intact.
    bool exists=false;
    for(unsigned k=0;k<next->count;k++){
     if(next->slots[k].node==slot.node&&next->slots[k].type==slot.type){
