@@ -1,0 +1,39 @@
+{
+  "project": "Matter2Supla",
+  "version": "S7.17 HTTP PSRAM FIX1 Beta",
+  "target": "ESP32-C5 N32R8, 32MB flash, 8MB PSRAM",
+  "format": "raw merged image",
+  "flash_offset": "0x0",
+  "flash_size": "32MB",
+  "flash_mode": "dio",
+  "flash_freq": "80m",
+  "full_filename": "Matter2Supla-S7.17-HTTP-PSRAM-FIX1-ESP32C5-N32R8-FULL-0x0.bin",
+  "full_size_bytes": 3630912,
+  "full_sha256": "47c85839aefb94f6cd240a4a343626144bcdc87546179b0c3417dfe4d9009444",
+  "images": [
+    {
+      "name": "bootloader",
+      "offset": "0x2000",
+      "size_bytes": 21776,
+      "sha256": "cf3e0129e0c582159dce7a4080169318e6715847b62d2acc3440e8f6f3d4bdfb"
+    },
+    {
+      "name": "partition_table",
+      "offset": "0x8000",
+      "size_bytes": 3072,
+      "sha256": "f8b1edd523218e4909980d9db45cbee507653ca4773f039b3c2275bd1fe18850"
+    },
+    {
+      "name": "app",
+      "offset": "0x20000",
+      "size_bytes": 3499840,
+      "sha256": "551737905fb40b0159aaf8f16ed9d2e4af9298e3d75dccb61c5f9527c9028c61"
+    }
+  ],
+  "blank_bytes": "0xFF",
+  "nvs_blank_on_full_flash": true,
+  "app_sha256_is_verified_FIX1": true,
+  "published_test": "5 min open web panel: 0 allocation failures",
+  "long_term_stability": "not yet confirmed",
+  "created_utc": "2026-11-23T10:21:18+00:00"
+}
