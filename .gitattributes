@@ -1,0 +1,3 @@
+# Release firmware images are binary data, not text.
+# Git must not check their padding bytes (0xFF) as trailing whitespace.
+firmware/*.bin binary
