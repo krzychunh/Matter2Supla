@@ -1,12 +1,37 @@
-# Matter2Supla Beta
+# Matter2Supla — S7.17 HTTP PSRAM FIX1
 
 **Bramka Matter over Thread → SUPLA oparta na ESP32-C5**  
-**Wydanie:** Stage 10F — Smart Dashboard + QR Preview  
+**Wydanie oficjalne:** S7.17 HTTP PSRAM FIX1 — **Beta** (23 listopada 2026)  
 **Repozytorium:** [krzychunh/Matter2Supla](https://github.com/krzychunh/Matter2Supla)
 
 Matter2Supla pozwala połączyć zgodny czujnik **Matter over Thread** z systemem **SUPLA**. Bramka odbiera pomiary przez Thread i przekazuje temperaturę oraz wilgotność do SUPLA przez Wi-Fi. Pierwszym urządzeniem, na którym sprawdzono komunikację, jest **IKEA TIMMERFLOTTE**.
 
-> **Status: Beta.** To niezależny, rozwijany projekt hobbystyczny, a nie oficjalny produkt IKEA ani SUPLA. Najlepiej przetestowaną konfiguracją jest ESP32-C5 + IKEA TIMMERFLOTTE. Obsługa innych czujników wymaga weryfikacji.
+> **Status: oficjalna wersja Beta.** To niezależny, rozwijany projekt hobbystyczny, a nie oficjalny produkt IKEA ani SUPLA. S7.17 została przetestowana na ESP32-C5 (32 MB flash / 8 MB PSRAM) z urządzeniami Matter over Thread i integracją SUPLA. Pięciominutowy test panelu WWW przeszedł bez nowych błędów alokacji; sześciogodzinny test długotrwały nie został jeszcze potwierdzony. **Nie przedstawiamy wydania jako produkcyjnie stabilnego.**
+
+## Najważniejsze zmiany w S7.17
+
+- **HTTP PSRAM FIX1:** globalne haki `cJSON_InitHooks` przenoszą tymczasowe alokacje cJSON używane przez panel HTTP do PSRAM; odświeżanie panelu co **2,5 s** pozostało bez zmian.
+- **Diagnostyka pamięci:** licznik błędów alokacji i lekkie zdarzenia diagnostyczne, bez pamięciożernego `HEAP_TRACING_STANDALONE` z nieudanego eksperymentu RC3.4.
+- **Rozszerzenia Matter/SUPLA:** aktualny kod S7.17, w tym obsługa wielu urządzeń i kanałów SUPLA oraz diagnostyka połączeń.
+- **Bezpieczna aktualizacja:** wgrywanie samej aplikacji pod `0x20000` bez usuwania NVS, datasetu Thread, parowań Matter i konfiguracji SUPLA.
+
+**Wynik testu WWW (5 min):** wcześniejsze RC3.3 — **4** nowe błędy alokacji przy otwartym panelu; S7.17 HTTP PSRAM FIX1 — **0**. W teście po aktualizacji Wi-Fi, Thread, Matter i SUPLA były aktywne, a konfiguracja sześciu urządzeń pozostała zachowana. Jedno urządzenie (ALPSTUGA) było celowo wyłączone.
+
+Dokładne zmiany, checksumę testowanego pliku BIN i ograniczenia opisano w [dokumentacji wydania S7.17](docs/RELEASE-NOTES-S7.17-HTTP-PSRAM-FIX1.md).
+
+## Panel WWW — zrzuty ekranu
+
+Nowy panel udostępnia zakładki **Pulpit**, **Czujniki**, **Parowanie**, **SUPLA**, **Sieć**, **System** i **Pomoc**. W przyszłej galerii pokazane będą trzy najważniejsze widoki:
+
+| Widok | Co przedstawia |
+| --- | --- |
+| **Pulpit** | Status Wi-Fi, Thread, Matter i SUPLA oraz bieżącą diagnostykę bramki |
+| **Czujniki Matter** | Listę czujników, pomiary i stan subskrypcji |
+| **Kanały SUPLA** | Przypisanie urządzeń Matter do kanałów SUPLA i ich stan |
+
+**Rzeczywiste zrzuty z aktualnego firmware S7.17 są w przygotowaniu.** Starszy [podgląd HTML panelu S7.16](docs/PODGLAD-PANEL-S716.html) służy wyłącznie jako historyczny przykład interfejsu — nie jest zrzutem działającej wersji S7.17.
+
+Po wykonaniu zrzutów na działającej bramce należy je zanonimizować i zapisać w `docs/screenshots/`, zgodnie z [instrukcją przygotowania galerii](docs/screenshots/README.md). Do czasu ich dodania nie umieszczamy w README niedziałających odnośników do obrazów ani makiet oznaczonych jako prawdziwe zdjęcia ekranu.
 
 ## Co potrafi bramka?
 
@@ -96,7 +121,7 @@ Alternatywnie formularz pozwala wpisać **PIN Matter i pełny discriminator (0�
 
 > Uwaga na trwałość kanałów: przypisanie pierwszego czujnika i kanałów SUPLA może zostać zablokowane po zapisie, aby zachować spójność historii pomiarów. Nie zmieniaj go przypadkowo.
 
-## Smart Dashboard — Stage 10F
+## Smart Dashboard — S7.17
 
 Na górze panelu znajdują się cztery ikony: **Wi-Fi**, **Thread**, **Matter**, **SUPLA**. Kolor **zielony** oznacza aktywny stan danej usługi, a **szary** — brak aktywności lub połączenia.
 
@@ -172,7 +197,7 @@ idf.py build
 
 ## Stan projektu i plany
 
-**Stage 10F** został skompilowany dla ESP32-C5. Wcześniejsze testy potwierdziły automatyczne raportowanie temperatury i wilgotności z TIMMERFLOTTE oraz ich aktualizację w SUPLA. Nowe elementy pulpitu Stage 10F wymagają dalszego sprawdzenia na urządzeniu.
+**S7.17 HTTP PSRAM FIX1** została skompilowana i uruchomiona na ESP32-C5. Przy testowym obciążeniu WWW nie odnotowano błędów alokacji w pięciominutowym oknie. Wi-Fi, Thread, Matter i SUPLA działały po aktualizacji; długotrwałe testy stabilności są nadal potrzebne.
 
 Planowane kierunki rozwoju to długoterminowa diagnostyka, historia pomiarów i szersza obsługa czujników Matter — z uwzględnieniem ograniczonej pamięci wewnętrznej ESP32-C5.
 
@@ -183,4 +208,4 @@ W katalogu `vendor/supla-device/` znajduje się kod biblioteki SUPLA wraz z jej 
 
 ---
 
-**Matter2Supla Beta — Matter i Thread w świecie SUPLA.**
+**Matter2Supla S7.17 Beta — Matter i Thread w świecie SUPLA.**

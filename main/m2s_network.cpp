@@ -1,3 +1,4 @@
+#include "m2s_memtrace.h"
 #include "m2s_network.h"
 #include "m2s_readings.h"
 #include "m2s_supla.h"
@@ -8,6 +9,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "m2s_diag.h"
 #include "esp_netif.h"
 #include "esp_netif_ip_addr.h"
 #include "esp_openthread.h"
@@ -270,7 +272,7 @@ void worker(void*){
             vTaskDelay(pdMS_TO_TICKS(1800));
             esp_wifi_stop();
             const esp_err_t e=nvs_flash_erase();
-            if(e==ESP_OK)esp_restart();
+            if(e==ESP_OK){m2s_diag_mark_planned_restart(M2S_DIAG_RESTART_FACTORY);esp_restart();}
             state("reset_failed",e);reset_requested.store(false);reset_wait_started_us=0;
             }
         }
@@ -556,6 +558,7 @@ void worker(void*){
                 }
             }
         }
+        m2s_memtrace_tick(); // M2S-S717-RC3-MEMTRACE
         m2s_readings_tick();
         m2s_supla_tick();
         vTaskDelay(pdMS_TO_TICKS(500));

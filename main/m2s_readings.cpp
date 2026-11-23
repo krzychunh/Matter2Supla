@@ -9,6 +9,7 @@
 #include <utility>
 #include <cmath>
 #include <cstdio>
+#include <atomic>
 #include "nvs.h"
 #include "m2s_devices.h"
 #include "m2s_network.h"
@@ -33,14 +34,24 @@ struct Cached {
     int64_t sub_requested_us;
     int64_t sub_report_us;
     uint32_t sub_report_count;
+    // Bounded recovery after subscription termination; not persisted to NVS.
+    int64_t sub_retry_after_us;
+    uint8_t read_failures; // volatile, bounded recovery attempts for unavailable Matter nodes
 };
 Cached *cache=nullptr;
 int64_t next_dispatch=0;
 unsigned cursor=0;
 bool battery_in_flight=false; // Covered by mux, same Matter ReadClient as T/H.
-constexpr int64_t kSubscriptionRetryUs=900000000LL; // Retry only after 15 minutes without reports.
+std::atomic_bool readings_paused{false}; // S7.9 runtime-only, defaults to running
+constexpr int64_t kSubscriptionRetryUs=900000000LL; // Healthy-subscription liveness check (15 min).
+constexpr int64_t kMotionEstablishRetryUs=60000000LL; // Motion: retry incomplete CASE/Subscribe after 60 s.
+constexpr int64_t kSubTerminationCooldownUs=30000000LL; // Avoid a fast retry loop when node is asleep.
 constexpr uint16_t kSubscriptionMinSeconds=15;
 constexpr uint16_t kSubscriptionMaxSeconds=300;
+constexpr int64_t kFastFallbackPollUs=30000000LL; // 30 seconds, only when no live subscription
+constexpr int64_t kFastDispatchUs=3000000LL; // stagger commands: do not overload sleepy Thread nodes
+constexpr int64_t kInitialDispatchUs=5000000LL; // readiness is still checked in tick()
+constexpr int64_t kRecoveryDelaysUs[]={5000000LL,10000000LL,20000000LL,30000000LL,60000000LL};
 constexpr int64_t kBatteryIntervalUs=3600000000LL;
 constexpr int64_t kBatteryRetryUs=300000000LL;
 constexpr uint16_t kDefaultIntervalMinutes=1;
@@ -69,10 +80,33 @@ uint16_t load_interval_nvs(uint32_t node){
 void cache_finish(){
  if(!cache)return;
  for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==snapshot.node){
-   auto previous=cache[i].report;
+   const auto previous=cache[i].report;
    cache[i].report=snapshot;
-   // Keep previous values with their original timestamps on failed/empty reads.
-   if(snapshot.count==0 && snapshot.state>=3){cache[i].report.count=previous.count;for(int k=0;k<previous.count;k++)cache[i].report.values[k]=previous.values[k];}
+   // A subscription report can arrive WHILE a periodic ReadClient is active.
+   // Never replace a newer subscribed contact state with that in-flight read.
+   // Preserve timestamps: the previous cache value is not a fresh sample.
+   const M2sIkeaSensor cached_model=(previous.vendor_valid && previous.product_valid)?
+     m2s_ikea_sensor(previous.vendor_id,previous.product_id):M2sIkeaSensor::Unknown;
+   const bool binary_subscription=cache[i].sub_reporting &&
+     (cached_model==M2sIkeaSensor::Contact ||
+      cached_model==M2sIkeaSensor::Motion ||
+      cached_model==M2sIkeaSensor::WaterLeak);
+   const uint32_t binary_cluster=(cached_model==M2sIkeaSensor::Motion)?0x0406:0x0045;
+   for(int j=0;j<previous.count;j++){
+     const auto &old=previous.values[j];
+     int index=0;
+     for(;index<cache[i].report.count;index++)
+       if(cache[i].report.values[index].endpoint==old.endpoint &&
+          cache[i].report.values[index].cluster==old.cluster)break;
+     if(index<cache[i].report.count){
+       if(binary_subscription && old.cluster==binary_cluster &&
+          old.received_us>=snapshot.started_us && old.received_us>0)
+         cache[i].report.values[index]=old;
+     }else if(index<8 && (snapshot.state>=3 ||
+                         (binary_subscription && old.cluster==binary_cluster))){
+       cache[i].report.values[cache[i].report.count++]=old;
+     }
+   }
    // Temperature/humidity poll usually does not query battery. Preserve its
    // last timestamp instead of making a cached reading look freshly sampled.
    if(!snapshot.battery_valid){
@@ -84,7 +118,21 @@ void cache_finish(){
    }
    if(!snapshot.vendor_valid){cache[i].report.vendor_id=previous.vendor_id;cache[i].report.vendor_valid=previous.vendor_valid;}
    if(!snapshot.product_valid){cache[i].report.product_id=previous.product_id;cache[i].report.product_valid=previous.product_valid;}
-   cache[i].next_us=esp_timer_get_time()+interval_us(cache[i].interval_minutes ? cache[i].interval_minutes : kDefaultIntervalMinutes);
+   const int64_t now=esp_timer_get_time();
+   // Preserve the NVS/UI interval (minutes), but provide a 30 s fallback for
+   // default 1-minute devices that do NOT yet have a working subscription.
+   // After a read error, retry with bounded backoff and no parallel CASE flood.
+   if(snapshot.state==3 || snapshot.state==4){
+      if(cache[i].read_failures<5)++cache[i].read_failures;
+      const size_t retry_idx=static_cast<size_t>(cache[i].read_failures-1);
+      cache[i].next_us=now+kRecoveryDelaysUs[retry_idx];
+   }else{
+      cache[i].read_failures=0;
+      const int64_t configured=interval_us(cache[i].interval_minutes ? cache[i].interval_minutes : kDefaultIntervalMinutes);
+      const int64_t effective=(!cache[i].sub_reporting &&
+           cache[i].interval_minutes<=1) ? kFastFallbackPollUs : configured;
+      cache[i].next_us=now+effective;
+   }
    break;
  }
 }
@@ -98,6 +146,7 @@ void finish(bool success) {
     const uint32_t node=snapshot.node;
     cache_finish();
     portEXIT_CRITICAL(&mux);
+    ESP_LOGI("M2S_S77","READ_FINISHED node=%lu success=%u",(unsigned long)node,(unsigned)success);
     if(battery_missing)
         ESP_LOGW("M2S_BAT","BAT_NO_REPORT node=%lu retry_s=300",
                  (unsigned long)node);
@@ -191,17 +240,28 @@ public:
         read_command::OnDone(client); // SDK owns its ReadClient; base deletes this command.
     }
 };
-// TIMMERFLOTTE subscriptions: one subscribe request contains both attributes.
-// Attribute callbacks run on the CHIP event loop and update the same cache that
-// SUPLA's worker reads every second. No NVS or Thread fabric changes.
+// TIMMERFLOTTE: combined T/H subscription. Binary sensors: live Matter reports.
+// MYGGBETT & KLIPPBOK = 0x0045, MYGGSPRAY = 0x0406.
+// Reports update the volatile cache immediately on the CHIP event loop.
+// No NVS writes, no Matter fabric or Thread dataset changes.
 void subscribed_attribute(uint64_t node, const chip::app::ConcreteDataAttributePath &path,
                           chip::TLV::TLVReader *data){
     if(!data || path.mAttributeId!=0 ||
        !((path.mEndpointId==1 && path.mClusterId==0x0402) ||
-         (path.mEndpointId==2 && path.mClusterId==0x0405)))return;
+         (path.mEndpointId==2 && path.mClusterId==0x0405) ||
+         (path.mEndpointId>0 && (path.mClusterId==0x0045 ||
+                                 path.mClusterId==0x0406))))return;
     if(data->GetType()==chip::TLV::kTLVType_Null)return;
     int raw=0;
-    if(path.mClusterId==0x0402){
+    if(path.mClusterId==0x0045){
+        bool state=false;
+        if(data->Get(state)!=CHIP_NO_ERROR)return;
+        raw=state?1:0; // Contact: true=closed. WaterLeak: true=leak detected.
+    }else if(path.mClusterId==0x0406){
+        uint8_t occupancy=0;
+        if(data->Get(occupancy)!=CHIP_NO_ERROR)return;
+        raw=(occupancy&1)?1:0; // Occupancy Sensing: bit0 means occupied / motion.
+    }else if(path.mClusterId==0x0402){
         int16_t temp=0;
         if(data->Get(temp)!=CHIP_NO_ERROR || temp==-32768)return;
         raw=temp;
@@ -218,6 +278,7 @@ void subscribed_attribute(uint64_t node, const chip::app::ConcreteDataAttributeP
         auto &c=cache[i];
         c.sub_requested=true;
         c.sub_reporting=true;
+        c.sub_retry_after_us=0;
         c.sub_report_us=now;
         ++c.sub_report_count;
         auto &r=c.report;
@@ -241,6 +302,25 @@ void subscribed_attribute(uint64_t node, const chip::app::ConcreteDataAttributeP
     portEXIT_CRITICAL(&mux);
     if(stored)ESP_LOGI("M2S_SUB","SUB_REPORT node=%lu ep=%u cluster=0x%04lx value=%ld changed=%u",
        (unsigned long)node,(unsigned)path.mEndpointId,(unsigned long)path.mClusterId,(long)raw,(unsigned)changed);
+    if(stored && changed && (path.mClusterId==0x0045 || path.mClusterId==0x0406))
+        ESP_LOGI("M2S_BINARY","Matter live node=%lu ep=%u cluster=0x%04lx state=%ld",
+                 (unsigned long)node,(unsigned)path.mEndpointId,
+                 (unsigned long)path.mClusterId,(long)raw);
+}
+// This callback is present in ESP-Matter release/v1.5 and runs on CHIP context.
+void sub_done_cb(uint64_t node, uint32_t subscription_id){
+    const int64_t now=esp_timer_get_time();
+    portENTER_CRITICAL(&mux);
+    if(cache)for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==node){
+        auto &c=cache[i];
+        c.sub_requested=false;
+        c.sub_reporting=false;
+        c.sub_retry_after_us=now+kSubTerminationCooldownUs;
+        break;
+    }
+    portEXIT_CRITICAL(&mux);
+    ESP_LOGW("M2S_SUB","SUB_TERMINATED node=%lu subscription=%lu retry_after_s=30",
+             (unsigned long)node,(unsigned long)subscription_id);
 }
 // ESP-Matter v1.5 uses a 3-argument callback. Newer ESP-Matter versions add
 // StatusIB, so overload resolution selects the matching typed function pointer.
@@ -255,30 +335,80 @@ void sub_attribute_cb(uint64_t node, const chip::app::ConcreteDataAttributePath 
 }
 void sub_work(intptr_t arg){
     const uint32_t node=static_cast<uint32_t>(arg);
+    ESP_LOGI("M2S_MEM", "SUB_BEGIN node=%lu DMA=%u largest=%u",
+       (unsigned long)node, (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
     chip::Platform::ScopedMemoryBufferWithSize<chip::app::AttributePathParams> paths;
     chip::Platform::ScopedMemoryBufferWithSize<chip::app::EventPathParams> events;
-    paths.Alloc(2);
+    M2sIkeaSensor model=M2sIkeaSensor::Unknown;
+    uint16_t binary_ep=1;
+    portENTER_CRITICAL(&mux);
+    if(cache)for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==node){
+       const auto &r=cache[i].report;
+       if(r.vendor_valid && r.product_valid)
+          model=m2s_ikea_sensor(r.vendor_id,r.product_id);
+       if(model==M2sIkeaSensor::Contact || model==M2sIkeaSensor::WaterLeak ||
+          model==M2sIkeaSensor::Motion){
+          const uint32_t cluster=(model==M2sIkeaSensor::Motion)?0x0406:0x0045;
+          for(int k=0;k<r.count;k++)
+            if(r.values[k].cluster==cluster && r.values[k].valid){
+              binary_ep=r.values[k].endpoint;break;
+            }
+       }
+       break;
+    }
+    portEXIT_CRITICAL(&mux);
+    const bool binary=model==M2sIkeaSensor::Contact ||
+                      model==M2sIkeaSensor::Motion ||
+                      model==M2sIkeaSensor::WaterLeak;
+    const uint32_t binary_cluster=(model==M2sIkeaSensor::Motion)?0x0406:0x0045;
+    const unsigned count=binary?1:2;
+    paths.Alloc(count);
     if(!paths.Get()){
         ESP_LOGE("M2S_SUB","SUB_NOMEM node=%lu",(unsigned long)node);
         return;
     }
-    paths[0]=chip::app::AttributePathParams(1,0x0402,0);
-    paths[1]=chip::app::AttributePathParams(2,0x0405,0);
-    // One session for both attributes. Reattempts replace older subscriptions.
-    // We cannot assume reporting intervals force a fresh *physical* sample.
+    if(binary){
+        paths[0]=chip::app::AttributePathParams(binary_ep,binary_cluster,0);
+    }else{
+        paths[0]=chip::app::AttributePathParams(1,0x0402,0);
+        paths[1]=chip::app::AttributePathParams(2,0x0405,0);
+    }
+    // Zero min interval for event-like binary sensors. Sleepy sensors may
+    // still delay notifications; periodic polling remains the fallback.
     auto *cmd=chip::Platform::New<esp_matter::controller::subscribe_command>(
-        node,std::move(paths),std::move(events),kSubscriptionMinSeconds,kSubscriptionMaxSeconds,
+        node,std::move(paths),std::move(events),
+        binary?0:kSubscriptionMinSeconds,kSubscriptionMaxSeconds,
         true,static_cast<esp_matter::controller::attribute_report_cb_t>(sub_attribute_cb),
-        nullptr,nullptr,nullptr,false);
+        nullptr,sub_done_cb,nullptr,false);
     if(!cmd){
         ESP_LOGE("M2S_SUB","SUB_ALLOC_FAILED node=%lu",(unsigned long)node);
         return;
     }
-    ESP_LOGI("M2S_SUB","SUB_SEND node=%lu temp_ep=1 hum_ep=2 min_s=%u max_s=%u",
-       (unsigned long)node,(unsigned)kSubscriptionMinSeconds,(unsigned)kSubscriptionMaxSeconds);
+    if(binary)
+        ESP_LOGI("M2S_SUB","BINARY SUB_SEND node=%lu ep=%u cluster=0x%04lx min_s=0 max_s=%u",
+                 (unsigned long)node,(unsigned)binary_ep,(unsigned long)binary_cluster,
+                 (unsigned)kSubscriptionMaxSeconds);
+    else
+        ESP_LOGI("M2S_SUB","SUB_SEND node=%lu temp_ep=1 hum_ep=2 min_s=%u max_s=%u",
+                 (unsigned long)node,(unsigned)kSubscriptionMinSeconds,(unsigned)kSubscriptionMaxSeconds);
     // SDK takes ownership and frees on connection errors/termination.
-    if(cmd->send_command()!=ESP_OK)
-        ESP_LOGW("M2S_SUB","SUB_SEND_FAILED node=%lu",(unsigned long)node);
+    ESP_LOGI("M2S_MEM", "SUB_PRE_SEND node=%lu DMA=%u largest=%u",
+       (unsigned long)node, (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+    if(cmd->send_command()!=ESP_OK){
+        // SDK deletes the command on synchronous failure. Do not access cmd.
+        const int64_t now=esp_timer_get_time();
+        portENTER_CRITICAL(&mux);
+        if(cache)for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==node){
+            cache[i].sub_requested=false;
+            cache[i].sub_reporting=false;
+            cache[i].sub_retry_after_us=now+kSubTerminationCooldownUs;
+            break;
+        }
+        portEXIT_CRITICAL(&mux);
+        ESP_LOGW("M2S_SUB","SUB_SEND_FAILED node=%lu retry_after_s=30",(unsigned long)node);
+    }
 }
 void work(intptr_t arg){
     m2s_matter_status_t status{};m2s_matter_get_status(&status);
@@ -319,12 +449,18 @@ void work(intptr_t arg){
     if(index!=count){finish(false);return;}
     auto *cmd=chip::Platform::New<WebRead>(static_cast<uint32_t>(arg),std::move(paths),std::move(events));
     if(!cmd){finish(false);return;}
+    // S7.6: distinguish a queued Matter read from a reachable operational node.
+    // READ_SEND only means that the CHIP command was submitted; the mDNS/CASE
+    // handshake can still fail before any attribute is read.
+    ESP_LOGW("M2S_S77", "DISCOVERY_ATTEMPT node=%lu paths=%u; awaiting operational DNS-SD and CASE",
+        (unsigned long)arg, index);
     ESP_LOGI("M2S_READ","READ_SEND node=%lu paths=%u",(unsigned long)arg,index);
     // send_command owns deletion on synchronous/asynchronous connection failure.
     cmd->send_command();
 }
 }
 esp_err_t m2s_readings_request(uint32_t node){
+    if(readings_paused.load())return ESP_ERR_INVALID_STATE;
     if(!node || node>65535)return ESP_ERR_INVALID_ARG;
     m2s_matter_status_t status{};m2s_matter_get_status(&status);
     if(!status.ready || status.pair_busy)return ESP_ERR_INVALID_STATE;
@@ -338,6 +474,8 @@ esp_err_t m2s_readings_request(uint32_t node){
         if(slot>=0){
             if(cache[slot].node!=node){cache[slot]={};cache[slot].node=node;}
             cache[slot].interval_minutes=configured_interval;
+            // Set the next due time at completion in cache_finish().
+            // Do not schedule a duplicate request while this one is in flight.
             cache[slot].next_us=now+interval_us(configured_interval);
             battery_in_flight=now>=cache[slot].next_battery_us;
             if(battery_in_flight)cache[slot].next_battery_us=now+kBatteryRetryUs;
@@ -362,7 +500,7 @@ void m2s_readings_snapshot(m2s_readings_t *out){
 extern "C" void m2s_readings_init(void){
  cache=static_cast<Cached*>(heap_caps_calloc(M2S_DEVICE_LIMIT,sizeof(Cached),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
  if(!cache)ESP_LOGE("M2S_READ", "Background cache allocation failed");
- next_dispatch=esp_timer_get_time()+180000000LL; // let sleepy children register after boot
+ next_dispatch=esp_timer_get_time()+kInitialDispatchUs; // first pass ASAP once Thread/Matter are ready
 }
 bool m2s_readings_cached(uint32_t node,m2s_readings_t *out){
  bool found=false;
@@ -373,6 +511,7 @@ bool m2s_readings_cached(uint32_t node,m2s_readings_t *out){
  return found;
 }
 void m2s_readings_tick(){
+ if(readings_paused.load())return; // suspend all new polls and sub requests
  const int64_t now=esp_timer_get_time();
  if(!cache || now<next_dispatch)return;
  m2s_readings_t active{};m2s_readings_snapshot(&active);if(active.busy)return;
@@ -390,8 +529,8 @@ void m2s_readings_tick(){
  portENTER_CRITICAL(&mux);
  for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node){bool present=false;for(size_t j=0;j<count;j++)if(devices[j].node==cache[i].node)present=true;if(!present)cache[i]={};}
  portEXIT_CRITICAL(&mux);
- // Establish a single combined Matter subscription once the device was
- // identified by the existing initial read. Retain periodic reads as fallback.
+ // Establish T/H, motion, contact and leak subscriptions after identification.
+ // Keep periodic reads as fallback; do not increase the per-node poll frequency.
  for(size_t j=0;j<count;j++){
    const auto &d=devices[j];
    if(d.state!=0 && d.state!=2)continue;
@@ -399,27 +538,44 @@ void m2s_readings_tick(){
    portENTER_CRITICAL(&mux);
    for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==d.node){
        auto &c=cache[i];
-       if(c.report.vendor_valid && c.report.product_valid &&
-          m2s_ikea_sensor(c.report.vendor_id,c.report.product_id)==M2sIkeaSensor::ThermHygro &&
-          (!c.sub_requested ||
-           ((now-c.sub_report_us > kSubscriptionRetryUs) &&
-            (now-c.sub_requested_us > kSubscriptionRetryUs)))){
-           c.sub_requested=true;
-           c.sub_reporting=false;
-           c.sub_requested_us=now;
-           start_sub=true;
+       const auto model=(c.report.vendor_valid && c.report.product_valid)?
+           m2s_ikea_sensor(c.report.vendor_id,c.report.product_id):M2sIkeaSensor::Unknown;
+       const bool can_subscribe=model==M2sIkeaSensor::ThermHygro ||
+           model==M2sIkeaSensor::Contact || model==M2sIkeaSensor::Motion ||
+           model==M2sIkeaSensor::WaterLeak;
+       const int64_t establish_retry=(model==M2sIkeaSensor::Motion)?
+           kMotionEstablishRetryUs:kSubscriptionRetryUs;
+       // An unfinished Motion subscription must not block live motion for 15 min.
+       // Established subscriptions retry only after 15 min without any reports;
+       // normal occupancy=1 can remain active due to the sensor's own HoldTime.
+       const bool retry_due=!c.sub_requested ||
+           (!c.sub_reporting && now-c.sub_requested_us>=establish_retry) ||
+           (c.sub_reporting && now-c.sub_report_us>=kSubscriptionRetryUs &&
+            now-c.sub_requested_us>=kSubscriptionRetryUs);
+       if(can_subscribe && now>=c.sub_retry_after_us && retry_due){
+           // RC2: do not duplicate a subscription that is already reporting.
+           if (!c.sub_reporting) {
+               c.sub_requested=true;
+               c.sub_reporting=false;
+               c.sub_requested_us=now;
+               start_sub=true;
+           }
        }
        break;
    }
    portEXIT_CRITICAL(&mux);
    if(start_sub){
+       ESP_LOGI("M2S_MEM", "SUB_SCHEDULE node=%lu DMA=%u largest=%u",
+           (unsigned long)d.node,
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
        if(chip::DeviceLayer::PlatformMgr().ScheduleWork(sub_work,static_cast<intptr_t>(d.node))!=CHIP_NO_ERROR){
            portENTER_CRITICAL(&mux);
            for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==d.node)cache[i].sub_requested=false;
            portEXIT_CRITICAL(&mux);
            ESP_LOGW("M2S_SUB","SUB_QUEUE_FAILED node=%lu",(unsigned long)d.node);
        }
-       next_dispatch=now+10000000LL;
+       next_dispatch=now+kFastDispatchUs;
        return; // Avoid starting a poll during subscription setup.
    }
  }
@@ -428,7 +584,8 @@ void m2s_readings_tick(){
    int64_t due=0;portENTER_CRITICAL(&mux);for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==d.node)due=cache[i].next_us;portEXIT_CRITICAL(&mux);
    if(now<due)continue;
    cursor=(index+1)%count;
-   next_dispatch=now+10000000LL;
+   next_dispatch=now+kFastDispatchUs;
+   ESP_LOGI("M2S_S77","FAST_DISPATCH node=%lu due_ms_ago=%lld stagger_ms=3000",(unsigned long)d.node,(long long)((now-due)/1000));
    ESP_LOGI("M2S_READ","POLL_DUE node=%lu due_ms_ago=%lld",(unsigned long)d.node,(long long)((now-due)/1000));
    const esp_err_t result=m2s_readings_request(d.node);
    if(result!=ESP_OK)ESP_LOGW("M2S_READ","POLL_REQUEST_FAILED node=%lu err=%ld",(unsigned long)d.node,(long)result);
@@ -436,6 +593,28 @@ void m2s_readings_tick(){
  }
 }
 
+extern "C" bool m2s_readings_is_paused(void){return readings_paused.load();}
+extern "C" void m2s_readings_set_paused(bool paused){
+ readings_paused.store(paused);
+ ESP_LOGW("M2S_S79","READINGS_%s: existing in-flight read will finish; established subscription reports may continue",paused?"PAUSED":"RESUMED");
+}
+extern "C" esp_err_t m2s_readings_run_all(void){
+ if(!cache)return ESP_ERR_INVALID_STATE;
+ m2s_device_t devices[M2S_DEVICE_LIMIT]{};
+ const size_t count=m2s_devices_snapshot(devices,M2S_DEVICE_LIMIT);
+ const int64_t now=esp_timer_get_time();
+ portENTER_CRITICAL(&mux);
+ for(size_t j=0;j<count;j++)if(devices[j].state==0 || devices[j].state==2){
+   bool found=false;
+   for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(cache[i].node==devices[j].node){cache[i].next_us=now;found=true;break;}
+   if(!found)for(int i=0;i<M2S_DEVICE_LIMIT;i++)if(!cache[i].node){cache[i]={};cache[i].node=devices[j].node;cache[i].interval_minutes=kDefaultIntervalMinutes;cache[i].next_us=now;break;}
+ }
+ next_dispatch=now;
+ portEXIT_CRITICAL(&mux);
+ readings_paused.store(false);
+ ESP_LOGW("M2S_S79","READINGS_RUN_ALL queued=%u, sequential Matter reads",(unsigned)count);
+ return ESP_OK;
+}
 uint16_t m2s_readings_interval_minutes(uint32_t node){
  if(node<1 || node>65535)return kDefaultIntervalMinutes;
  uint16_t result=0;

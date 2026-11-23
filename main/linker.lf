@@ -1,0 +1,8 @@
+# Stage11E CHIP-BSS R2: one mapping only; do not move main, OpenThread or DMA.
+[mapping:CHIP_R2]
+archive: libCHIP.a
+entries:
+  if SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+    * (extram_bss)
+  else:
+    * (default)
