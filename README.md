@@ -19,19 +19,21 @@ Matter2Supla pozwala połączyć zgodny czujnik **Matter over Thread** z systeme
 
 Dokładne zmiany, checksumę testowanego pliku BIN i ograniczenia opisano w [dokumentacji wydania S7.17](docs/RELEASE-NOTES-S7.17-HTTP-PSRAM-FIX1.md).
 
-## Panel WWW — zrzuty ekranu
+## Panel WWW — galeria zrzutów
 
-Nowy panel udostępnia zakładki **Pulpit**, **Czujniki**, **Parowanie**, **SUPLA**, **Sieć**, **System** i **Pomoc**. W przyszłej galerii pokazane będą trzy najważniejsze widoki:
+Poniżej znajdują się **rzeczywiste zrzuty interfejsu Matter2Supla** udostępnione przez autora projektu. Przed publikacją ukryto lokalny adres IP i wybrane dane konfiguracyjne. Kliknij obraz, aby obejrzeć go w pełnym rozmiarze.
 
-| Widok | Co przedstawia |
-| --- | --- |
-| **Pulpit** | Status Wi-Fi, Thread, Matter i SUPLA oraz bieżącą diagnostykę bramki |
-| **Czujniki Matter** | Listę czujników, pomiary i stan subskrypcji |
-| **Kanały SUPLA** | Przypisanie urządzeń Matter do kanałów SUPLA i ich stan |
+| Parowanie urządzeń Matter | Integracja Matter → SUPLA |
+| :---: | :---: |
+| [![Parowanie Matter — formularz i skaner BLE](docs/screenshots/pairing-s717.jpg)](docs/screenshots/pairing-s717.jpg) | [![Integracja Matter z kanałami SUPLA](docs/screenshots/supla-s717.jpg)](docs/screenshots/supla-s717.jpg) |
 
-**Rzeczywiste zrzuty z aktualnego firmware S7.17 są w przygotowaniu.** Starszy [podgląd HTML panelu S7.16](docs/PODGLAD-PANEL-S716.html) służy wyłącznie jako historyczny przykład interfejsu — nie jest zrzutem działającej wersji S7.17.
+| Konfiguracja sieci Wi-Fi | Pomoc i instrukcja parowania |
+| :---: | :---: |
+| [![Konfiguracja sieci Wi-Fi](docs/screenshots/wifi-s717.jpg)](docs/screenshots/wifi-s717.jpg) | [![Przewodnik dodawania czujników Matter do SUPLA](docs/screenshots/help-s717.jpg)](docs/screenshots/help-s717.jpg) |
 
-Po wykonaniu zrzutów na działającej bramce należy je zanonimizować i zapisać w `docs/screenshots/`, zgodnie z [instrukcją przygotowania galerii](docs/screenshots/README.md). Do czasu ich dodania nie umieszczamy w README niedziałających odnośników do obrazów ani makiet oznaczonych jako prawdziwe zdjęcia ekranu.
+> **Uwaga o oznaczeniu wersji:** na pokazanych ekranach znajduje się historyczny podpis „S7.15 BETA” osadzony w interfejsie. To etykieta UI, a nie wiarygodny identyfikator wersji zbudowanego firmware. Aktualne źródła wydania repozytorium to **S7.17 HTTP PSRAM FIX1 Beta**. Nie zmieniano napisu na samych zrzutach.
+
+Galeria nie obejmuje obecnie osobnych zrzutów zakładek Pulpit ani Czujniki. Szczegóły najnowszej poprawki pamięci: [S7.17 HTTP PSRAM FIX1](docs/RELEASE-NOTES-S7.17-HTTP-PSRAM-FIX1.md).
 
 ## Co potrafi bramka?
 
