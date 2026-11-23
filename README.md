@@ -133,6 +133,12 @@ Karta czujnika pokazuje **temperaturę, wilgotność, baterię, ostatni raport M
 
 Na dole dostępne są ustawienia, lista urządzeń, skaner BLE oraz diagnostyka. Podgląd `/api/status` służy do rozwiązywania problemów; przed udostępnieniem jego zawartości usuń prywatne informacje.
 
+## Instalacja N32R8 z pełnego obrazu od `0x0`
+
+Dla **ESP32-C5 N32R8** (32 MB Flash / 8 MB PSRAM) przygotowano [instrukcję tworzenia, sprawdzania i wgrywania obrazu `FULL-0x0.bin`](docs/FLASH-ESP32C5-N32R8-FULL-0x0.md). Obraz pełny przeznaczony jest **wyłącznie do czystej instalacji**; nadpisuje obszar NVS, czyli usuwa konfigurację Wi-Fi, Matter/Thread i SUPLA. Na istniejącej, sparowanej bramce użyj aktualizacji samej aplikacji od `0x20000`.
+
+**Status pliku:** obraz `FULL-0x0.bin` zostanie udostępniony w [katalogu `firmware/`](firmware/) dopiero po złożeniu ze zweryfikowanych lokalnych plików bootloadera, tablicy partycji i aplikacji FIX1. Dokumentacja nie oznacza, że plik BIN jest już opublikowany.
+
 ## Aktualizacja firmware — ważne
 
 Istnieją dwa różne rodzaje plików BIN:
