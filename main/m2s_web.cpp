@@ -116,7 +116,7 @@ button{background:#00d151;color:#092614;border:1px solid #00bc48;border-radius:1
 <button class="m2s-tab" type="button" data-tab="wifi" aria-selected="false">◉ Sieć</button>
 <button class="m2s-tab" type="button" data-tab="system" aria-selected="false">⚙ System</button>
 <button class="m2s-tab" type="button" data-tab="help" aria-selected="false">? Pomoc</button>
-</nav><div class="m2s-intro"><div class="m2s-beta">SMART HOME GATEWAY · S7.17 BETA</div><h2 id="m2sPageTitle">Przegląd systemu</h2><p id="m2sPageDesc">Połączenia, czujniki Matter i integracja SUPLA w jednym miejscu.</p></div>
+</nav><div class="m2s-intro"><div class="m2s-beta">SMART HOME GATEWAY · S7.18 RC4.7D.5 BETA</div><h2 id="m2sPageTitle">Przegląd systemu</h2><p id="m2sPageDesc">Połączenia, czujniki Matter i integracja SUPLA w jednym miejscu.</p></div>
 <section class="sd-wrap" aria-label="Smart Dashboard">
  <div class="sd-topline"><div><div class="eyebrow">SMART DASHBOARD · STAGE 11C</div><h2>Stan bramki</h2></div><a href="#settingsPanel">Przejdź do konfiguracji ↓</a></div>
  <div class="sd-grid"><div class="sd-state" id="sd-wifi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8a15 15 0 0 1 20 0M5 11a11 11 0 0 1 14 0M8.5 14.5a6 6 0 0 1 7 0"/><circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/></svg><span><strong>Wi-Fi</strong><small id="sd-wifi-state">Offline</small></span></div><div class="sd-state" id="sd-thread"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 21h6M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a11 11 0 0 0 0 14M19 5a11 11 0 0 1 0 14"/></svg><span><strong>Thread</strong><small id="sd-thread-state">Offline</small></span></div><div class="sd-state" id="sd-matter"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg><span><strong>Matter</strong><small id="sd-matter-state">Offline</small></span></div><div class="sd-state" id="sd-supla"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H5a4 4 0 0 1-.3-8A7 7 0 0 1 18 9a4.5 4.5 0 0 1 1 9H7z"/></svg><span><strong>SUPLA</strong><small id="sd-supla-state">Offline</small></span></div></div>
@@ -126,7 +126,7 @@ button{background:#00d151;color:#092614;border:1px solid #00bc48;border-radius:1
 <form id="wifiForm"><label for="ssid">Nazwa sieci (SSID)</label><input id="ssid" maxlength="32" required autocomplete="off"><label for="password">Hasło Wi-Fi</label><input id="password" type="password" maxlength="63" autocomplete="new-password"><p class="hint">Puste hasło oznacza sieć otwartą. Dla WPA2/WPA3 wpisz 8–63 znaki.</p><button id="saveWifi">Sprawdź i zapisz Wi-Fi</button></form><p id="wifiResult" class="notice" role="status">Oczekiwanie na status…</p><div id="newWifiIpBox" class="notice" role="status" aria-live="polite"><strong>Adres IP po połączeniu:</strong> <span id="newWifiIp">Oczekiwanie na połączenie z Wi-Fi</span> <a id="newWifiIpLink" href="#" hidden target="_blank" rel="noopener">Otwórz panel pod nowym IP</a></div><p class="hint">Sieć konfiguracji: <strong>Matter2Supla-XXXX</strong><br>Hasło: <code>12345678</code> · adres: <a href="http://192.168.4.1">192.168.4.1</a></p></section>
 <section class="card"><h2>Parowanie Matter</h2><p class="hint">Włącz tryb parowania czujnika. Wyszukaj BLE i wybierz discriminator, następnie wpisz 11-cyfrowy kod Matter z etykiety albo wklej kod QR MT:…. Na tym etapie obsługujemy certyfikat PAA IKEA G1.</p>
 <button id="start" type="button" class="secondary">Uruchom kontroler</button>
-<form id="pairForm"><label for="name">Nazwa czujnika</label><input id="name" maxlength="48" required placeholder="np. Salon"><label for="qr">Treść kodu QR (MT:…)</label><input id="qr" type="password" autocomplete="off" spellcheck="false" placeholder="MT:…"><div class="sd-tools"><button id="sd-qr-toggle" type="button" class="secondary" aria-pressed="false">Pokaż treść QR</button><button id="sd-qr-copy" type="button" class="secondary">Kopiuj MT:…</button></div><p class="hint" id="sd-qr-info" role="status">Kod widoczny tylko podczas wpisywania. Po rozpoczęciu parowania zostanie wyczyszczony; nie zapisujemy go w bramce.</p><label for="manualCode">11-cyfrowy kod parowania Matter z etykiety</label><input id="manualCode" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="16" placeholder="XXXX-XXX-XXXX"><p class="hint">Kod podczas wpisywania pozostaje widoczny na ekranie — zachowaj prywatność. Wpisz kod 11-cyfrowy, a bramka sprawdzi cyfrę kontrolną i dobierze pełny discriminator z reklam BLE. Czujnik musi być w trybie parowania. Przy kilku pasujących urządzeniach użyj kodu QR.</p><input id="disc" type="hidden"><p class="hint">Wybierz urządzenie z listy BLE przez „Użyj discriminator”, a następnie wpisz jego 11-cyfrowy kod Matter. Nie jest wymagane osobne pole PIN.</p><button id="pair">Dodaj czujnik</button><button id="pairCancel" type="button" class="danger" disabled>Zatrzymaj parowanie</button></form><p id="pairResult" class="notice" role="status">Oczekiwanie na kontroler…</p></section>
+<form id="pairForm"><label for="name">Nazwa czujnika</label><input id="name" maxlength="48" required placeholder="np. Salon"><label for="qr">Treść kodu QR (MT:…)</label><input id="qr" type="password" autocomplete="off" spellcheck="false" placeholder="MT:…"><div class="sd-tools"><button id="sd-qr-toggle" type="button" class="secondary" aria-pressed="false">Pokaż treść QR</button><button id="sd-qr-copy" type="button" class="secondary">Kopiuj MT:…</button></div><p class="hint" id="sd-qr-info" role="status">Kod widoczny tylko podczas wpisywania. Po rozpoczęciu parowania zostanie wyczyszczony; nie zapisujemy go w bramce.</p><label for="manualCode">11-cyfrowy kod parowania Matter z etykiety</label><input id="manualCode" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="16" placeholder="XXXX-XXX-XXXX"><p class="hint">Kod podczas wpisywania pozostaje widoczny na ekranie — zachowaj prywatność. Wpisz kod 11-cyfrowy, a bramka sprawdzi cyfrę kontrolną i dobierze pełny discriminator z reklam BLE. Czujnik musi być w trybie parowania. Przy kilku pasujących urządzeniach użyj kodu QR.</p><input id="disc" type="hidden"><p class="hint">Wybierz urządzenie z listy BLE przez „Użyj discriminator”, a następnie wpisz jego 11-cyfrowy kod Matter. Nie jest wymagane osobne pole PIN.</p><button id="pair">Dodaj czujnik</button><button id="pairCancel" type="button" class="danger" disabled>Zatrzymaj parowanie</button><button id="pairPauseReads" type="button" class="secondary" aria-pressed="false" disabled>Zatrzymaj odczyt czujników</button></form><p id="pairReadStatus" class="hint" role="status">Odczyty: sprawdzanie stanu…</p><p id="pairResult" class="notice" role="status">Oczekiwanie na kontroler…</p></section>
 <section class="card"><h2>Skaner Matter BLE</h2>
 <p class="hint">Uruchom tryb parowania w czujniku. Skaner przez 8 sekund pasywnie nasłuchuje reklam Matter (UUID 0xFFF6). Nie łączy się z urządzeniami, nie zapisuje niczego w NVS i nie zmienia kanałów SUPLA. Lista jest ulotna, maksymalnie 12 urządzeń.</p>
 <button id="bleStart" type="button">Wyszukaj urządzenia Matter</button><button id="bleStop" type="button" class="secondary" disabled>Zatrzymaj</button>
@@ -149,7 +149,7 @@ Oczekiwanie na dane Thread…
 <section class="card wide"><h2>Odczyt czujników</h2><p class="hint">MYGGBETT, MYGGSPRAY i KLIPPBOK: szybkie stany z subskrypcji Matter; odczyt okresowy pozostaje zabezpieczeniem. ALPSTUGA: temperatura i wilgotność oraz dodatkowe pomiary powietrza. Pierwsza identyfikacja czujnika po restarcie może potrwać kilka minut.</p>
 <form id="pollForm"><div class="row"><div><label for="pollNode">Czujnik Matter</label><select id="pollNode" required><option value="">Brak czujników</option></select></div><div><label for="pollMinutes">Interwał automatycznych odczytów (minuty)</label><input id="pollMinutes" type="number" min="1" max="1440" step="1" value="1" required></div></div><button id="pollSave" type="submit">Zapisz interwał bez restartu</button></form>
 <p id="pollResult" class="notice" role="status">Domyślnie 1 minuta dla tego testu. Sugerowane 15–30 minut dla czujników bateryjnych. Krótszy czas może zwiększyć zużycie baterii i obciążenie sieci Thread; nie gwarantuje szybszego pomiaru wewnątrz czujnika. Odczyt baterii: co godzinę po sukcesie; przy braku wartości ponowienie co 5 minut podczas następnego odczytu.</p>
-<div class="row"><button id="pauseReads" type="button" class="secondary">Zatrzymaj odczyt czujników</button><button id="runAllReads" type="button">Uruchom odczyt wszystkich czujników</button></div><p class="hint">Zatrzymanie blokuje nowe odczyty i automatyczne ponawianie. Trwający odczyt może się zakończyć; aktywne subskrypcje nadal mogą wysyłać raporty. Uruchomienie odczytu obejmuje wszystkie zapisane czujniki, kolejno.</p><p id="readControlStatus" role="status"></p><p id="autoStatus" role="status"></p><div id="sensorWidgets" class="grid"></div><div style="overflow-x:auto"><table><thead><tr><th>Nazwa</th><th>Numer</th><th>Stan dodawania</th></tr></thead><tbody id="devices"></tbody></table></div><p class="hint">„Sparowany” oznacza zakończone dodawanie, nie bieżącą dostępność. Kliknij nazwę czujnika, aby odczytać temperaturę i wilgotność. Inne rodzaje pomiarów nie są jeszcze obsługiwane.</p><div id="sensorDetail" hidden><h3 id="sensorTitle"></h3><button id="readSensor" type="button">Odśwież</button><p id="readStatus" class="notice" role="status" aria-live="polite"></p><div id="readValues"></div><p class="hint">Czujnik bateryjny może odpowiedzieć z opóźnieniem. Odczyt nie zmienia parowania.</p></div><details><summary>Pokaż czujnik sparowany wcześniej przez konsolę</summary><form id="adoptForm"><div class="row"><div><label for="existingName">Nazwa</label><input id="existingName" value="TIMMERFLOTTE" maxlength="48" required></div><div><label for="existingNode">Numer węzła</label><input id="existingNode" type="number" min="1" max="65535" value="1" required></div></div><button class="secondary">Dodaj do listy bez parowania</button></form><p id="adoptResult" role="status"></p></details></section>
+<div class="row"><button id="pauseReads" type="button" class="secondary">Zatrzymaj odczyt czujników</button><button id="runAllReads" type="button">Uruchom odczyt wszystkich czujników</button></div><p class="hint">Zatrzymanie blokuje nowe odczyty i automatyczne ponawianie. Trwający odczyt może się zakończyć; aktywne subskrypcje nadal mogą wysyłać raporty. Uruchomienie odczytu obejmuje wszystkie zapisane czujniki.</p><p id="readControlStatus" role="status"></p><p id="autoStatus" role="status"></p><div id="sensorWidgets" class="grid"></div><div style="overflow-x:auto"><table><thead><tr><th>Nazwa</th><th>Numer</th><th>Stan dodawania</th></tr></thead><tbody id="devices"></tbody></table></div><p class="hint">„Sparowany” oznacza zakończone dodawanie, nie bieżącą dostępność. Kliknij nazwę czujnika, aby odczytać temperaturę i wilgotność. Inne rodzaje pomiarów nie są jeszcze obsługiwane.</p><div id="sensorDetail" hidden><h3 id="sensorTitle"></h3><button id="readSensor" type="button">Odśwież</button><p id="readStatus" class="notice" role="status" aria-live="polite"></p><div id="readValues"></div><p class="hint">Czujnik bateryjny może odpowiedzieć z opóźnieniem. Odczyt nie zmienia parowania.</p></div><details><summary>Pokaż czujnik sparowany wcześniej przez konsolę</summary><form id="adoptForm"><div class="row"><div><label for="existingName">Nazwa</label><input id="existingName" value="TIMMERFLOTTE" maxlength="48" required></div><div><label for="existingNode">Numer węzła</label><input id="existingNode" type="number" min="1" max="65535" value="1" required></div></div><button class="secondary">Dodaj do listy bez parowania</button></form><p id="adoptResult" role="status"></p></details></section>
 <section class="card wide"><h2>Matter → kanały SUPLA</h2>
 <p class="hint">Każdy sparowany czujnik może mieć oddzielny kanał SUPLA. Wybierz model, poczekaj na poprawne pomiary i dodaj kanał. Numer kanału jest trwały — nie zamieniaj urządzeń miejscami. Kanał 0 i istniejące przypisania zostają zachowane. Bramka odmówi dodania, gdy wyczerpie się RAM, miejsce na dane lub limit SUPLA.</p>
 <p id="extraSuplaStatus" class="notice" role="status"></p>
@@ -179,10 +179,10 @@ function updateSuplaNodeOptions(s){const select=$('suplaNode'), current=select.v
 
 $('suplaNode').addEventListener('change',()=>{suplaNodeUserEdited=true;$('suplaNode').dataset.edited='1'});
 let pollNodeSignature='';
-let blePollTimer=null,bleReading=false;
+let blePollTimer=null,bleReading=false,bleStarting=false;
 function bleSchedule(){if(blePollTimer)clearTimeout(blePollTimer);blePollTimer=setTimeout(bleRead,900)}
 function renderBle(j){
- $('bleStart').disabled=!!j.active||!j.available||!latest?.matter?.ready||!!latest?.matter?.pair_busy||!!latest?.readings?.busy||!!latest?.network?.testing;
+ $('bleStart').disabled=!!j.active||bleStarting;
  $('bleStop').disabled=!j.active;
  const count=(j.devices||[]).length;
  const msg=!j.available?'Skaner niedostępny: aktualny firmware nie używa NimBLE.':j.active?'Skanowanie BLE trwa… znaleziono '+count+' urządzeń Matter.':j.host_error?'Skanowanie przerwane, błąd stosu BLE: '+j.host_error+'.':count?'Skanowanie zakończone. Znaleziono '+count+' urządzeń Matter.':'Skanowanie zakończone. Brak reklam Matter w pobliżu.';
@@ -210,7 +210,26 @@ function renderBle(j){
  if(j.active)bleSchedule();
 }
 async function bleRead(){if(bleReading||!token)return;bleReading=true;try{const r=await fetch('/api/matter/ble-scan',{headers:{'Content-Type':'application/json','X-M2S-Token':token},cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));renderBle(j)}catch(e){message('bleScanStatus',e.message,true)}finally{bleReading=false}}
-$('bleStart').onclick=async()=>{try{await post('/api/matter/ble-scan',{action:'start'});await bleRead()}catch(e){message('bleScanStatus',e.message,true)}};
+// S7.18 RC2: bounded BLE start. NO 15-second loop / repeated /api/status requests.
+// Server keeps final authority over memory, active reads, coex and NimBLE state.
+async function startMatterBleScanSafe(){
+ if(bleStarting)return;
+ bleStarting=true;const b=$('bleStart');b.disabled=true;
+ try{
+  const s=latest;
+  if(!s)throw Error('Brak aktualnego statusu bramki. Odswiez panel.');
+  if(!s.ble_scan?.available)throw Error('NimBLE jest niedostepny. Sprawdz log BLE na COM13.');
+  if(!s.matter?.ready)throw Error('Kontroler Matter nie jest gotowy.');
+  if(s.matter?.pair_busy)throw Error('Trwa parowanie Matter. BLE jest zajete.');
+  if(!s.network?.connected||s.network?.ap_active||s.network?.testing)throw Error('Skaner wymaga Wi-Fi STA i wylaczonego AP konfiguracji.');
+  // M2S-S718-RC3-BLE-CONCURRENT: Matter read is not a BLE start gate.
+  // Backend validates low-RAM, active pairing, Wi-Fi, and NimBLE state.
+  await post('/api/matter/ble-scan',{action:'start'});
+  await bleRead();
+ }catch(e){message('bleScanStatus',String(e?.message||e),true)}
+ finally{bleStarting=false;b.disabled=!!latest?.ble_scan?.active;}
+}
+$('bleStart').onclick=startMatterBleScanSafe;
 $('bleStop').onclick=async()=>{try{await post('/api/matter/ble-scan',{action:'stop'});if(blePollTimer)clearTimeout(blePollTimer);await bleRead()}catch(e){message('bleScanStatus',e.message,true)}};
 
 // STAGE11B_SELECTABLE_SUPLA: display assigned channels without ever rewriting NVS.
@@ -660,10 +679,11 @@ $('sd-qr-copy').onclick=async()=>{
  }catch(e){$('sd-qr-info').textContent='Przeglądarka zablokowała schowek. Użyj Pokaż treść QR i skopiuj ręcznie.';}
 };
 
-async function refresh(){if(refreshBusy||scanBusy)return;refreshBusy=true;try{const ctl=new AbortController();const timeout=setTimeout(()=>ctl.abort(),5000);let r,s;try{r=await fetch('/api/status',{cache:'no-store',signal:ctl.signal});if(!r.ok)throw Error('HTTP '+r.status);s=await r.json();}finally{clearTimeout(timeout)}latest=s;token=s.token;$('online').textContent='● Połączono';$('ip').textContent='IP: '+s.network.ipv4;$('thread').textContent='Thread: '+s.thread_role;$('ram').textContent='RAM: '+s.internal_kib+' KiB';$('controller').textContent='Kontroler: '+(s.matter.ready?'gotowy':s.matter.start_error?'błąd startu':s.matter.start_requested?'uruchamianie':'wyłączony');$('start').disabled=s.matter.start_requested||!s.network.connected||s.network.ap_active;$('pair').disabled=!s.matter.ready||s.matter.pair_busy||s.network.testing||s.ble_scan?.active||!['leader','router','child'].includes(s.thread_role);$('pairCancel').disabled=!s.matter.pair_busy;$('saveWifi').disabled=s.network.testing||s.matter.pair_busy;$('scan').disabled=s.network.testing||s.matter.pair_busy||scanBusy;$('scanFull').disabled=$('scan').disabled;
-$('bleStart').disabled=!s.ble_scan?.available||s.ble_scan?.active||!s.matter.ready||s.matter.pair_busy||s.readings?.busy||s.network.testing||s.internal_kib<14;
+async function refresh(){if(refreshBusy||scanBusy)return;refreshBusy=true;try{const ctl=new AbortController();const timeout=setTimeout(()=>ctl.abort(),5000);let r,s;try{r=await fetch('/api/status',{cache:'no-store',signal:ctl.signal});if(!r.ok)throw Error('HTTP '+r.status);s=await r.json();}finally{clearTimeout(timeout)}latest=s;token=s.token;$('online').textContent='● Połączono';$('ip').textContent='IP: '+s.network.ipv4;$('thread').textContent='Thread: '+s.thread_role;$('ram').textContent='RAM: '+s.internal_kib+' KiB';$('controller').textContent='Kontroler: '+(s.matter.ready?'gotowy':s.matter.start_error?'błąd startu':s.matter.start_requested?'uruchamianie':'wyłączony');$('start').disabled=s.matter.start_requested||!s.network.connected||s.network.ap_active;$('pair').disabled=!s.matter.ready||s.matter.pair_busy||s.network.testing||s.ble_scan?.active||!!s.readings?.busy||!['leader','router','child'].includes(s.thread_role);$('pairCancel').disabled=!s.matter.pair_busy;$('saveWifi').disabled=s.network.testing||s.matter.pair_busy;$('scan').disabled=s.network.testing||s.matter.pair_busy||scanBusy;$('scanFull').disabled=$('scan').disabled;
+$('bleStart').disabled=!!s.ble_scan?.active||bleStarting;
 $('bleStop').disabled=!s.ble_scan?.active;
 $('pauseReads').disabled=!!s.readings_paused||!!s.network?.testing;
+syncPairReadControl(s);
 $('runAllReads').disabled=!!s.network?.testing||!s.matter.ready;
 message('readControlStatus',s.readings_paused?'Automatyczne odczyty: WSTRZYMANE.':'Automatyczne odczyty: AKTYWNE.');
 const ns=s.network;
@@ -678,9 +698,29 @@ syncPollSettings(s);showReadings(s);updateWidgets(s);renderThreadSignal(s);showS
 }catch(e){$('online').textContent='● Brak łączności';$('online').classList.add('is-muted');for(const key of ['wifi','thread','matter','supla'])sdStatus(key,false);if(selectedNode){$('readSensor').disabled=true;message('readStatus','Brak łączności z panelem. Wyświetlone wartości mogą być nieaktualne.',true);}}finally{refreshBusy=false}}
 function decodeQR(input){const q=input.replace(/\s/g,'').toUpperCase();if(!q.startsWith('MT:'))throw Error('Kod QR musi zaczynać się od MT:.');const alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-.';const encoded=q.slice(3),bytes=[];if(encoded.length>512)throw Error('Zbyt długi kod QR.');for(let i=0;i<encoded.length;i+=5){const chunk=encoded.slice(i,i+5),size={2:1,4:2,5:3}[chunk.length];if(!size)throw Error('Nieprawidłowa długość QR.');let v=0,m=1;for(const c of chunk){const d=alphabet.indexOf(c);if(d<0)throw Error('Nieprawidłowy znak w QR.');v+=d*m;m*=38}if(v>=2**(8*size))throw Error('Nieprawidłowy QR.');for(let j=0;j<size;j++){bytes.push(v&255);v=Math.floor(v/256)}}if(bytes.length<11)throw Error('Niepełny QR.');let bits=0n;for(let i=10;i>=0;i--)bits=(bits<<8n)|BigInt(bytes[i]);if((bits&7n)!==0n || ((bits>>84n)&15n)!==0n)throw Error('Nieobsługiwana wersja QR.');return {pin:Number((bits>>57n)&((1n<<27n)-1n)),discriminator:Number((bits>>45n)&4095n)}}
 $('pauseReads').onclick=async()=>{try{await post('/api/matter/read-control',{action:'pause'});await refresh();message('readControlStatus','Wstrzymano nowe odczyty. Trwający odczyt może się jeszcze zakończyć.')}catch(e){message('readControlStatus',e.message,true)}};
-$('runAllReads').onclick=async()=>{try{await post('/api/matter/read-control',{action:'run_all'});await refresh();message('readControlStatus','Zlecono odczyt wszystkich zapisanych czujników. Odczyty wykonywane są kolejno.')}catch(e){message('readControlStatus',e.message,true)}};
+$('runAllReads').onclick=async()=>{try{await post('/api/matter/read-control',{action:'run_all'});await refresh();message('readControlStatus','Zlecono odczyt wszystkich zapisanych czujników. Odczyty wykonywane są z kontrolą pamięci.')}catch(e){message('readControlStatus',e.message,true)}};
 $('wifiForm').onsubmit=async e=>{e.preventDefault();try{const ssid=$('ssid').value,password=$('password').value;if(utf8(ssid)<1||utf8(ssid)>32)throw Error('SSID musi mieć 1–32 bajty.');if(utf8(password)>63||(password.length&&utf8(password)<8))throw Error('Hasło musi mieć 8–63 bajty lub być puste.');if(latest?.network.connected&&!confirm('Zmienić sieć Wi-Fi? Panel może chwilowo stracić połączenie.'))return;await post('/api/wifi',{ssid,password});$('password').value='';message('wifiResult','Trwa łączenie z wybraną siecią. Nowy adres IP pojawi się poniżej przycisku.');$('newWifiIp').textContent='Trwa przydzielanie adresu IP...';$('newWifiIpLink').hidden=true;}catch(e){message('wifiResult',e.message,true)}};
 $('start').onclick=async()=>{try{await post('/api/matter/start',{});refresh()}catch(e){message('pairResult',e.message,true)}};
+let pairReadPosting=false;
+function syncPairReadControl(s){
+ const b=$('pairPauseReads'),paused=!!s.readings_paused;
+ b.textContent=paused?'Wznów odczyt czujników':'Zatrzymaj odczyt czujników';
+ b.setAttribute('aria-pressed',String(paused));
+ b.disabled=pairReadPosting||!!s.network?.testing;
+ message('pairReadStatus',paused?(s.readings?.busy?'Odczyty wstrzymane; oczekiwanie na zakończenie aktywnych żądań.':'Odczyty wstrzymane. Aktywne subskrypcje mogą nadal raportować.'):'Odczyty aktywne. Zatrzymaj je przed parowaniem, jeśli kolejka jest zajęta.');
+}
+$('pairPauseReads').onclick=async()=>{
+ if(!latest||pairReadPosting)return;
+ const paused=!latest.readings_paused;
+ pairReadPosting=true;$('pairPauseReads').disabled=true;
+ try{
+   await post('/api/matter/read-control',{action:paused?'pause':'resume'});
+   latest.readings_paused=paused;
+   await refresh();
+ }catch(e){message('pairReadStatus',e.message,true);return;}
+ finally{pairReadPosting=false;if(latest){$('pairPauseReads').disabled=!!latest.network?.testing; $('pairPauseReads').textContent=latest.readings_paused?'Wznów odczyt czujników':'Zatrzymaj odczyt czujników';$('pairPauseReads').setAttribute('aria-pressed',String(!!latest.readings_paused));}}
+ if(latest)syncPairReadControl(latest);
+};
 $('pairCancel').onclick=async()=>{try{$('pairCancel').disabled=true;await post('/api/matter/pair/cancel',{});message('pairResult','Zatrzymywanie parowania…');refresh()}catch(e){message('pairResult',e.message,true);refresh()}};
 $('pairForm').onsubmit=async e=>{e.preventDefault();try{const name=$('name').value.trim();if(!name||utf8(name)>48)throw Error('Nazwa musi mieć 1–48 bajtów.');let params;if($('qr').value.trim())params=decodeQR($('qr').value);else if($('manualCode').value.trim()){params={manual_code:$('manualCode').value.trim()};if($('disc').value!=='')params.selected_discriminator=Number($('disc').value);message('pairResult','Sprawdzam kod i listę ogłoszeń BLE Matter…');}else throw Error('Wpisz 11-cyfrowy kod Matter lub kod QR MT:.');const r=await post('/api/matter/pair',{name,...params});$('qr').value='';$('qr').type='password';$('sd-qr-toggle').textContent='Pokaż treść QR';$('sd-qr-toggle').setAttribute('aria-pressed','false');$('manualCode').value='';$('disc').value='';message('pairResult','Rozpoczęto dodawanie czujnika '+r.node+'.');refresh()}catch(e){message('pairResult',e.message,true)}};
 $('adoptForm').onsubmit=async e=>{e.preventDefault();try{await post('/api/devices/adopt',{name:$('existingName').value.trim(),node:Number($('existingNode').value)});message('adoptResult','Dodano wpis do listy. Parowania nie zmieniono.');refresh()}catch(e){message('adoptResult',e.message,true)}};
@@ -722,7 +762,7 @@ async function doWifiScan(full){
 }
 $('scan').onclick=()=>doWifiScan(false);
 $('scanFull').onclick=()=>doWifiScan(true);
-$('networks').onchange=()=>{$('ssid').value=$('networks').value};refresh();setInterval(refresh,2500);
+$('networks').onchange=()=>{$('ssid').value=$('networks').value};refresh();setInterval(refresh,10000);
 
 /* S7.13 visual navigation: existing forms, IDs, APIs and NVS logic remain unchanged. */
 (function(){
@@ -944,7 +984,7 @@ static esp_err_t health_get(httpd_req_t *req){
     if(!allowed_host(req))return error_reply(req,"Nieprawidlowy adres.","403 Forbidden");
     char body[512];
     const int n=snprintf(body,sizeof(body),
-      "{\"firmware\":\"0.9.3-s7.17-rc2\",\"uptime_s\":%lld,"
+      "{\"firmware\":\"0.9.3-s7.18-rc3-ble\",\"uptime_s\":%lld,"
       "\"internal_free_bytes\":%u,\"internal_largest_bytes\":%u,"
       "\"dma_free_bytes\":%u,\"dma_largest_bytes\":%u,"
       "\"psram_free_bytes\":%u,\"alloc_fail_count\":%lu,"
@@ -1068,7 +1108,7 @@ static esp_err_t memtrace_http_get(httpd_req_t *req)
 static esp_err_t status_get(httpd_req_t *req){
     if(!allowed_host(req))return error_reply(req,"Nieprawidlowy adres panelu.","403 Forbidden");
     cJSON *j=cJSON_CreateObject();if(!j)return json_reply(req,nullptr);
-    cJSON_AddStringToObject(j,"firmware","0.9.3-s7.17-rc2");cJSON_AddStringToObject(j,"token",token);
+    cJSON_AddStringToObject(j,"firmware","0.9.3-s7.18-rc3-ble");cJSON_AddStringToObject(j,"token",token);
     const char *role="unavailable";
     if(esp_openthread_lock_acquire(pdMS_TO_TICKS(100))){otInstance *instance=esp_openthread_get_instance();if(instance)role=role_name(otThreadGetDeviceRole(instance));esp_openthread_lock_release();}
     cJSON_AddStringToObject(j,"thread_role",role);
@@ -1208,9 +1248,9 @@ static esp_err_t post_handler(httpd_req_t *req){
         strcmp(req->uri,"/api/factory-reset")==0 ||
         (strcmp(req->uri,"/api/matter/read-control")==0 &&
          string_field(j,"action") &&
-         strcmp(string_field(j,"action"),"pause")==0);
-    if(current_read.busy && !m2s_read_priority_request && strcmp(req->uri,"/api/matter/pair/cancel")!=0 && strcmp(req->uri,"/api/wifi/scan")!=0){cJSON_Delete(j);return error_reply(req,"Trwa odczyt czujnika. Poczekaj na zakonczenie.","409 Conflict");}
-    esp_err_t result=ESP_ERR_INVALID_ARG;uint32_t node=0;
+         (strcmp(string_field(j,"action"),"pause")==0 || strcmp(string_field(j,"action"),"resume")==0));
+    if(current_read.busy && !m2s_read_priority_request && strcmp(req->uri,"/api/matter/pair/cancel")!=0 && strcmp(req->uri,"/api/wifi/scan")!=0 && strcmp(req->uri,"/api/matter/ble-scan")!=0){cJSON_Delete(j);return error_reply(req,"Trwa odczyt czujnika. Poczekaj na zakonczenie.","409 Conflict");}
+    esp_err_t result=ESP_ERR_INVALID_ARG;uint32_t node=0;const char *ble_block=nullptr;
     if(strcmp(req->uri,"/api/wifi")==0){if(ms.pair_busy)result=ESP_ERR_INVALID_STATE;else result=m2s_network_apply(string_field(j,"ssid"),string_field(j,"password"));}
     else if(strcmp(req->uri,"/api/wifi/scan")==0){result=(ms.pair_busy || m2s_ble_scan_active()) ? ESP_ERR_INVALID_STATE :
             m2s_network_scan_ex(string_field(j,"mode") && strcmp(string_field(j,"mode"),"full")==0);}
@@ -1220,7 +1260,16 @@ static esp_err_t post_handler(httpd_req_t *req){
         else if(action && strcmp(action,"start")==0){
             const size_t free_ram=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
             const size_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
-            result=(!ms.ready || ms.pair_busy || ns.testing || !ns.connected || ns.ap_active || free_ram<14*1024 || largest<10*1024)?ESP_ERR_INVALID_STATE:m2s_ble_scan_start();
+            if(!ms.ready)ble_block="Kontroler Matter niegotowy";
+            else if(ms.pair_busy)ble_block="Trwa parowanie Matter";
+            else if(ns.testing)ble_block="Trwa test Wi-Fi";
+            else if(!ns.connected)ble_block="Wi-Fi rozlaczone";
+            else if(ns.ap_active)ble_block="Aktywny konfiguracyjny AP";
+            else if(free_ram<14*1024)ble_block="Wolna wewnetrzna RAM ponizej 14 KiB";
+            else if(largest<10*1024)ble_block="Najwiekszy blok RAM ponizej 10 KiB";
+            ESP_LOGI(TAG,"RC47B BLE_REQUEST free=%zu largest=%zu DMA=%zu DMA_largest=%zu block=%s",free_ram,largest,heap_caps_get_free_size(MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL),heap_caps_get_largest_free_block(MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL),ble_block?ble_block:"none");
+            result=ble_block?ESP_ERR_INVALID_STATE:m2s_ble_scan_start();
+            if(result!=ESP_OK && !ble_block)ble_block="BLE: host lub GAP odrzucil skan; sprawdz M2S_BLE_SCAN w COM13";
         }
     }
     else if(strcmp(req->uri,"/api/matter/start")==0){result=(!ns.connected || ns.ap_active || ns.testing)?ESP_ERR_INVALID_STATE:m2s_matter_request_start();}
@@ -1272,8 +1321,9 @@ static esp_err_t post_handler(httpd_req_t *req){
     }
     else if(strcmp(req->uri,"/api/matter/read-control")==0){
         const char *action=string_field(j,"action");
-        if(!action || ns.testing || (ms.pair_busy && strcmp(action,"pause")!=0))result=ESP_ERR_INVALID_STATE;
+        if(!action || ns.testing || (ms.pair_busy && strcmp(action,"pause")!=0 && strcmp(action,"resume")!=0))result=ESP_ERR_INVALID_STATE;
         else if(strcmp(action,"pause")==0){m2s_readings_set_paused(true);result=ESP_OK;}
+        else if(strcmp(action,"resume")==0){m2s_readings_set_paused(false);result=ESP_OK;}
         else if(strcmp(action,"run_all")==0){result=ms.ready?m2s_readings_run_all():ESP_ERR_INVALID_STATE;}
         else result=ESP_ERR_INVALID_ARG;
     }
@@ -1328,7 +1378,7 @@ static esp_err_t post_handler(httpd_req_t *req){
     }
     if(result!=ESP_OK && strcmp(req->uri,"/api/supla/add-sensor")==0)
         return error_reply(req,result==ESP_ERR_NO_MEM?"Za malo pamieci RAM na kolejny kanal SUPLA. Konfiguracja bez zmian.":"Nie mozna dodac kanalu: sprawdz model IKEA, node, endpoint, aktualny pomiar, limit kanalow i stan SUPLA. Przypisanie nie zostalo zmienione.",result==ESP_ERR_INVALID_STATE?"409 Conflict":"400 Bad Request");
-    if(result!=ESP_OK && strcmp(req->uri,"/api/matter/ble-scan")==0)return error_reply(req,result==ESP_ERR_NOT_SUPPORTED?"Skaner BLE wymaga aktywnego stosu NimBLE.":result==ESP_ERR_INVALID_STATE?"BLE niedostepny: trwa inne zadanie, brak pamieci lub host BLE nie jest gotowy.":"Nie udalo sie zakonczyc skanowania BLE.",result==ESP_ERR_INVALID_STATE?"409 Conflict":"400 Bad Request");
+    if(result!=ESP_OK && strcmp(req->uri,"/api/matter/ble-scan")==0)return error_reply(req,result==ESP_ERR_NOT_SUPPORTED?"Skaner BLE wymaga aktywnego stosu NimBLE.":result==ESP_ERR_INVALID_STATE?(ble_block?ble_block:"BLE niedostepny: sprawdz stan skanera."):"Nie udalo sie zakonczyc skanowania BLE.",result==ESP_ERR_INVALID_STATE?"409 Conflict":"400 Bad Request");
     if(result!=ESP_OK && strcmp(req->uri,"/api/matter/pair/cancel")==0)
         return error_reply(req,"Nie mozna teraz zatrzymac parowania; sprawdz log kontrolera Matter.","409 Conflict");
     // Stage11E: distinguish pairing submission errors.

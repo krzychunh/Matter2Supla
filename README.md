@@ -1,3 +1,21 @@
+## Current development version: RC4.7D.5 BETA
+
+**ULTRA FAST ONLINE - 2026-11-25**
+
+- ESP32-C5 N16R8 and N32R8.
+- Adaptive parallel Matter sensor recovery.
+- Fast SUPLA connection and channel registration.
+- Pause/resume sensor readings from the web panel.
+- [Firmware release](../../releases/tag/v0.9.3-s7.18-rc4.7d.5-beta).
+- [Build configurations](configs/RC47D5/).
+- [SDK patches](patches/RC47D5/).
+- [SDK versions](docs/RC47D5/SDK-VERSIONS.txt).
+- [Firmware SHA256](docs/RC47D5/SHA256SUMS.txt).
+
+Experimental beta. Hardware validation in progress.
+
+---
+
 # Matter2Supla — S7.17 HTTP PSRAM FIX1
 
 **Bramka Matter over Thread → SUPLA oparta na ESP32-C5**  

@@ -256,7 +256,7 @@ void event(void*,esp_event_base_t base,int32_t id,void *data){
     }
 }
 void worker(void*){
-    int64_t next_retry=esp_timer_get_time()+10000000LL;
+    int64_t next_retry=esp_timer_get_time()+2000000LL;
     int64_t recovery_ap_since=0;
     for(;;){
         const int64_t now=esp_timer_get_time();
@@ -423,7 +423,13 @@ void worker(void*){
             disconnected_at=0;
             m2s_network_status_t current{};m2s_network_status(&current);
             if(!testing && !request_busy.load() && (strcmp(current.state,"connecting")==0 || strcmp(current.state,"recovery_ap")==0)){
-                state("connected");if(ap_enabled)ap_stop_at=now+15000000LL;
+                state("connected");
+                if(ap_enabled){
+                    wifi_sta_list_t clients{};
+                    const bool idle=esp_wifi_ap_get_sta_list(&clients)==ESP_OK && clients.num==0;
+                    ap_stop_at=now+(idle?1000000LL:15000000LL);
+                    ESP_LOGI(TAG,"RC47D4_AP_GRACE ms=%d",idle?1000:15000);
+                }
             }
             if(!ap_enabled && !br_started){
                 if(esp_openthread_lock_acquire(pdMS_TO_TICKS(1000))){
@@ -447,7 +453,7 @@ void worker(void*){
                     else ESP_LOGE(TAG,"Border router init failed: %d",e);
                 }
             }
-            if(ap_stop_at && now>=ap_stop_at && !testing && !request_busy.load()){
+            if(ap_stop_at && now>=ap_stop_at && !testing && !request_busy.load() && !scan_requested.load()){
                 if(esp_wifi_set_mode(WIFI_MODE_STA)==ESP_OK){ap_enabled=false;ap_stop_at=0;portENTER_CRITICAL(&status_mux);status.ap_active=false;portEXIT_CRITICAL(&status_mux);}
             }
         }else if(!testing && have_saved && !scan_requested.load()){
@@ -561,7 +567,7 @@ void worker(void*){
         m2s_memtrace_tick(); // M2S-S717-RC3-MEMTRACE
         m2s_readings_tick();
         m2s_supla_tick();
-        vTaskDelay(pdMS_TO_TICKS(500));
+        vTaskDelay(pdMS_TO_TICKS(250));
     }
 }
 }
@@ -632,6 +638,6 @@ extern "C" esp_err_t m2s_network_start(){
             sta_retry_requested.store(true);
         }
     }else state("setup_ap");
-    if(xTaskCreate(worker,"m2s_wifi",6144,nullptr,3,nullptr)!=pdPASS)return ESP_ERR_NO_MEM;
+    if(xTaskCreate(worker,"m2s_wifi",12288,nullptr,3,nullptr)!=pdPASS)return ESP_ERR_NO_MEM;
     return ESP_OK;
 }

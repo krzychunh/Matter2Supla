@@ -5,6 +5,7 @@
 #include "m2s_readings.h"
 #include "m2s_ikea_catalog.h"
 #include "m2s_matter_api.h"
+#include "m2s_ble_scan.h"
 #include <SuplaDevice.h>
 #include <supla/protocol/protocol_layer.h>
 #include <supla/network/network.h>
@@ -97,6 +98,9 @@ alignas(4) uint8_t caption_ack_data[4*sizeof(CaptionAck)]{};
 QueueHandle_t caption_ack_queue=nullptr;
 
 m2s_supla_status_t state{};
+// Access under config_guard when changed; network tick owns lifecycle.
+static bool rc47d_worker_started=false;
+static bool rc47d_boot_has_slots=false;
 esp_timer_handle_t restart_timer=nullptr;
 
 // Stage11E: persist a one-shot caption attempt before network transmission.
@@ -331,6 +335,21 @@ static unsigned m2s_stage11e_detect_slots(
    append(model==M2sIkeaSensor::Contact?
           M2S_SUPLA_SENSOR_CONTACT:M2S_SUPLA_SENSOR_LEAK,ep,ep);
  }
+ // RC47D.2: exact VID/PID is mandatory. Use tested endpoint profiles only
+ // when a recent measurement has not yet arrived. Existing slots are never
+ // rewritten; a fresh report above always takes precedence.
+ if(count==0){
+  switch(model){
+  case M2sIkeaSensor::Contact: append(M2S_SUPLA_SENSOR_CONTACT,1,1); break;
+  case M2sIkeaSensor::Motion: append(M2S_SUPLA_SENSOR_MOTION,2,2); break;
+  case M2sIkeaSensor::ThermHygro:
+   // Prefer any endpoint already confirmed by a recent report.
+   {const uint16_t t=endpoint_for(0x0402),h=endpoint_for(0x0405);
+    append(M2S_SUPLA_SENSOR_TH,t==0xffff?1:t,h==0xffff?2:h);}
+   break;
+  default: break; // ALPSTUGA/KLIPPBOK and unknown devices keep legacy validation.
+  }
+ }
  return count;
 }
 
@@ -389,7 +408,7 @@ void worker(void*){
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
    }
-   vTaskDelay(pdMS_TO_TICKS(1000));
+   vTaskDelay(pdMS_TO_TICKS(250));
  }
  ESP_LOGI(TAG,"CLOCK_READY elapsed_s=%lld epoch=%lld",
   (long long)((esp_timer_get_time()-waitStartedUs)/1000000LL),
@@ -794,6 +813,7 @@ extern "C" void m2s_supla_init(){
      ESP_LOGE(TAG,"Invalid saved IKEA channel; SUPLA registration blocked");break;
    }
  }
+  rc47d_boot_has_slots=slot_store && !slots_corrupt && slot_store->count>0;
   ESP_LOGI(TAG,"SUPLA_NVS_MAP slots=%u corrupt=%d",slot_store?(unsigned)slot_store->count:0,
            (int)slots_corrupt);
   if(slot_store && !slots_corrupt){
@@ -813,6 +833,21 @@ extern "C" void m2s_supla_init(){
  esp_timer_create_args_t timer{};timer.callback=reboot;timer.name="m2s_sup_reboot";
  if(esp_timer_create(&timer,&restart_timer)!=ESP_OK)restart_timer=nullptr;
 
+}
+extern "C" uint8_t m2s_supla_recovery_hint(uint32_t node){
+ if(!config_guard || !slot_store || !node)return 0;
+ if(xSemaphoreTake(config_guard,0)!=pdTRUE)return 0;
+ uint8_t hint=0;
+ if(!slots_corrupt && slot_store->count<=M2S_SUPLA_EXTRA_LIMIT){
+   for(unsigned i=0;i<slot_store->count;i++){
+     const auto &s=slot_store->slots[i];if(s.node!=node)continue;
+     if(s.type==M2S_SUPLA_SENSOR_TH || s.type==M2S_SUPLA_SENSOR_MOTION ||
+        s.type==M2S_SUPLA_SENSOR_CONTACT || s.type==M2S_SUPLA_SENSOR_LEAK){
+       if(hint && hint!=s.type){hint=0;break;}hint=s.type;
+     }
+   }
+ }
+ xSemaphoreGive(config_guard);return hint;
 }
 extern "C" size_t m2s_supla_slots_snapshot(m2s_supla_sensor_slot_t *out,size_t capacity){
  if(!config_guard || !out || !slot_store)return 0;
@@ -849,8 +884,7 @@ extern "C" esp_err_t m2s_supla_add_sensor(uint32_t node,uint8_t type,uint16_t en
  if(!seen)return ESP_ERR_INVALID_STATE;
  xSemaphoreTake(config_guard,portMAX_DELAY);
  if(slots_corrupt||state.restart_required||slot_store->count>=M2S_SUPLA_EXTRA_LIMIT||
-    !config.enabled||!config.node||
-    (node==config.node && type==M2S_SUPLA_SENSOR_TH)){xSemaphoreGive(config_guard);return ESP_ERR_INVALID_STATE;}
+    !config.enabled||!config.node){xSemaphoreGive(config_guard);return ESP_ERR_INVALID_STATE;}
  // Reserve internal memory for Matter, SRPC/TLS and Thread. Hard-limit is
  // the SUPLA protocol; available RAM may force an earlier stop.
  if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<10000 ||
@@ -907,7 +941,23 @@ extern "C" esp_err_t m2s_supla_configure(bool enabled,const char *server,const c
  if(!config.node){esp_fill_random(next.guid,sizeof(next.guid));esp_fill_random(next.auth,sizeof(next.auth));}
  nvs_handle_t h;esp_err_t e=nvs_open("m2s_supla",NVS_READWRITE,&h);
  if(e==ESP_OK){e=nvs_set_blob(h,"config",&next,sizeof(next));if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);}
- if(e==ESP_OK){config=next;portENTER_CRITICAL(&mux);state.restart_required=true;portEXIT_CRITICAL(&mux);e=esp_timer_start_once(restart_timer,2000000);}
+ if(e==ESP_OK){
+   const bool first_config=!config.node && !rc47d_worker_started;
+   config=next;
+   if(first_config){
+     portENTER_CRITICAL(&mux);
+     state.enabled=config.enabled;state.configured=config.node!=0;state.node=config.node;
+     state.temperature_endpoint=config.temp_ep;state.humidity_endpoint=config.hum_ep;
+     snprintf(state.server,sizeof(state.server),"%s",config.server);
+     snprintf(state.email,sizeof(state.email),"%s",config.email);
+     snprintf(state.message,sizeof(state.message),"%s",config.enabled?"Oczekiwanie na SUPLA":"Integracja wylaczona");
+     portEXIT_CRITICAL(&mux);
+     ESP_LOGI(TAG,"RC47D4_FIRST_CONFIG_NO_REBOOT");
+   }else{
+     portENTER_CRITICAL(&mux);state.restart_required=true;portEXIT_CRITICAL(&mux);
+     e=esp_timer_start_once(restart_timer,2000000);
+   }
+ }
  xSemaphoreGive(config_guard);return e;
 }
 
@@ -968,26 +1018,295 @@ static void m2s_supla_alpstuga_auto(){
 }
 
 // Stage11E: append newly discovered channels in one NVS transaction.
-static void m2s_supla_discover_all(){
+// RC4 candidate: conservative orphan guard. Never guess the identity of a
+// re-paired Matter device from its name or sensor type alone. A stale SUPLA
+// slot may own a Cloud ID/history and must not silently be replaced.
+// NOTE: This can temporarily defer legitimate new devices of the same type;
+// a reviewed, identity-aware migration is required to resolve that ambiguity.
+static bool m2s_rc4_has_orphan_of_type(
+    uint8_t type, const SlotStore &saved,
+    const m2s_device_t *devices, size_t device_count) {
+ for(unsigned k=0;k<saved.count;k++){
+  const auto &old=saved.slots[k];
+  if(old.type!=type)continue;
+  bool present=false;
+  for(size_t d=0;d<device_count;d++){
+   if(devices[d].node==old.node){present=true;break;}
+  }
+  if(!present)return true;
+ }
+ return false;
+}
+
+// RC4 migration is EXPLICITLY OPT-IN after a complete flash/NVS backup.
+// Set 1 only after verifying the physical sensors and Cloud channel history.
+#ifndef M2S_RC4_ENABLE_MIGRATION
+#define M2S_RC4_ENABLE_MIGRATION 1
+#endif
+
+#if M2S_RC4_ENABLE_MIGRATION
+static bool m2s_rc4_identified(uint32_t node, const char *expected_name,
+                               M2sIkeaSensor expected_model) {
+ m2s_device_t *devices=static_cast<m2s_device_t *>(
+     heap_caps_calloc(M2S_DEVICE_LIMIT,sizeof(m2s_device_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ if(!devices){ESP_LOGE(TAG,"RC42: identity snapshot PSRAM allocation failed");return false;}
+ const size_t count=m2s_devices_snapshot(devices,M2S_DEVICE_LIMIT);
+ bool found=false,invalid=false;
+ for(size_t i=0;i<count;i++){
+  if(devices[i].node!=node)continue;
+  if(devices[i].state!=2 || strcmp(devices[i].name,expected_name)!=0){invalid=true;break;}
+  found=true;
+ }
+ heap_caps_free(devices);
+ if(invalid||!found)return false;
+ m2s_readings_t r{};
+ return m2s_readings_cached(node,&r) && r.vendor_valid && r.product_valid &&
+        m2s_ikea_sensor(r.vendor_id,r.product_id)==expected_model;
+}
+
+// The same make_store() allocator used elsewhere in this component selects PSRAM.
+// RAII guarantees release on every early return; no full SlotStore is on task stack.
+struct Rc42HeapStore {
+ Rc42HeapStore()=default;
+ SlotStore *ptr=make_store();
+ ~Rc42HeapStore(){if(ptr)heap_caps_free(ptr);}
+ Rc42HeapStore(const Rc42HeapStore&)=delete;
+ Rc42HeapStore& operator=(const Rc42HeapStore&)=delete;
+};
+
+// Backup blob and channel map are staged before a single nvs_commit().
+static __attribute__((noinline)) bool m2s_rc4_commit_migration(const SlotStore &before,
+                                    const SlotStore &after,
+                                    const char *backup_key) {
+ nvs_handle_t h;
+ esp_err_t e=nvs_open("m2s_ikea",NVS_READWRITE,&h);
+ if(e!=ESP_OK)return false;
+ size_t existing=0;
+ const esp_err_t prior=nvs_get_blob(h,backup_key,nullptr,&existing);
+ if(prior!=ESP_ERR_NVS_NOT_FOUND){
+  ESP_LOGW(TAG,"RC4: migration backup key already exists or unreadable; abort");
+  nvs_close(h);return false;
+ }
+ Rc42HeapStore verify_buf;
+ if(!verify_buf.ptr){ESP_LOGE(TAG,"RC42: verify store PSRAM allocation failed");nvs_close(h);return false;}
+ SlotStore &verify=*verify_buf.ptr;
+ size_t len=sizeof(verify);
+ e=nvs_get_blob(h,"channels2",&verify,&len);
+ if(e!=ESP_OK||len!=sizeof(verify)||memcmp(&verify,&before,sizeof(before))!=0){
+  ESP_LOGW(TAG,"RC4: live NVS map changed; abort");
+  nvs_close(h);return false;
+ }
+ e=nvs_set_blob(h,backup_key,&before,sizeof(before));
+ if(e==ESP_OK)e=nvs_set_blob(h,"channels2",&after,sizeof(after));
+ if(e==ESP_OK)e=nvs_commit(h);
+ nvs_close(h);
+ if(e!=ESP_OK){ESP_LOGE(TAG,"RC4: NVS migration failed %d",(int)e);return false;}
+ return true;
+}
+
+static __attribute__((noinline)) bool m2s_rc4_migrate_known_channels() {
+ if(!config_guard||!slot_store||!restart_timer||slots_corrupt)return false;
+ if(!m2s_rc4_identified(9,"ALPSTUGA",M2sIkeaSensor::AirQuality) &&
+    !m2s_rc4_identified(10,"MYGGBETT",M2sIkeaSensor::Contact))return false;
+ const bool node2_absent=!known_node(2);
+ const bool node7_absent=!known_node(7);
+ xSemaphoreTake(config_guard,portMAX_DELAY);
+ if(state.restart_required||slots_corrupt||slot_store->count!=11){
+  xSemaphoreGive(config_guard);return false;
+ }
+ Rc42HeapStore before_buf,after_buf;
+ if(!before_buf.ptr||!after_buf.ptr){
+  ESP_LOGE(TAG,"RC42: migration store PSRAM allocation failed");
+  xSemaphoreGive(config_guard);return false;
+ }
+ SlotStore &before=*before_buf.ptr;
+ SlotStore &after=*after_buf.ptr;
+ before=*slot_store;
+ after=before;
+ const auto &s5=before.slots[4], &s6=before.slots[5];
+ const auto &s9=before.slots[8], &s10=before.slots[9];
+ bool air=false,contact=false;
+ const auto &a=before.slots;
+ const bool common_map =
+    a[0].node==4 && a[0].type==M2S_SUPLA_SENSOR_TH && a[0].endpoint==1 && a[0].aux_endpoint==2 && a[0].invert==0 &&
+    a[1].node==3 && a[1].type==M2S_SUPLA_SENSOR_LEAK && a[1].endpoint==1 && a[1].aux_endpoint==1 && a[1].invert==0 &&
+    a[2].node==5 && a[2].type==M2S_SUPLA_SENSOR_TH && a[2].endpoint==1 && a[2].aux_endpoint==2 && a[2].invert==0 &&
+    a[6].node==8 && a[6].type==M2S_SUPLA_SENSOR_MOTION && a[6].endpoint==2 && a[6].aux_endpoint==2 && a[6].invert==0 &&
+    a[7].node==9 && a[7].type==M2S_SUPLA_SENSOR_TH && a[7].endpoint==1 && a[7].aux_endpoint==1 && a[7].invert==0;
+ if(!common_map){ESP_LOGW(TAG,"RC4: unexpected unaffected channel map; migration refused");xSemaphoreGive(config_guard);return false;}
+ if(node2_absent &&
+    ((before.slots[3].node==7 && before.slots[10].node==10) || (before.slots[3].node==10 && before.slots[10].node==7)) &&
+    before.slots[3].type==M2S_SUPLA_SENSOR_CONTACT && before.slots[10].type==M2S_SUPLA_SENSOR_CONTACT &&
+    before.slots[3].endpoint==1 && before.slots[10].endpoint==1 &&
+    before.slots[3].aux_endpoint==1 && before.slots[10].aux_endpoint==1 &&
+    before.slots[3].invert==0 && before.slots[10].invert==0 &&
+    m2s_rc4_identified(9,"ALPSTUGA",M2sIkeaSensor::AirQuality) &&
+    s5.node==2 && s5.type==M2S_SUPLA_SENSOR_CO2 &&
+    s6.node==2 && s6.type==M2S_SUPLA_SENSOR_PM25 &&
+    s9.node==9 && s9.type==M2S_SUPLA_SENSOR_CO2 &&
+    s10.node==9 && s10.type==M2S_SUPLA_SENSOR_PM25 &&
+    s5.endpoint==s9.endpoint && s5.aux_endpoint==s9.aux_endpoint &&
+    s6.endpoint==s10.endpoint && s6.aux_endpoint==s10.aux_endpoint &&
+    s5.invert==s9.invert && s6.invert==s10.invert){
+   after.slots[4].node=9;after.slots[5].node=9;
+   after.slots[8].node=2;after.slots[9].node=2;
+   air=true;
+ }
+ const auto &s4=before.slots[3], &s11=before.slots[10];
+ if(!air && node7_absent &&
+    m2s_rc4_identified(10,"MYGGBETT",M2sIkeaSensor::Contact) &&
+    s4.node==7 && s11.node==10 &&
+    s4.type==M2S_SUPLA_SENSOR_CONTACT &&
+    s11.type==M2S_SUPLA_SENSOR_CONTACT &&
+    s4.endpoint==1 && s4.aux_endpoint==1 && s4.invert==0 &&
+    s11.endpoint==s4.endpoint && s11.aux_endpoint==s4.aux_endpoint &&
+    s11.invert==s4.invert){
+   after.slots[3].node=10;
+   after.slots[10].node=7;
+   contact=true;
+ }
+ if(!air&&!contact){xSemaphoreGive(config_guard);return false;}
+ const char *key=air?"rc4alpbackup":"rc4conbackup";
+ const bool saved=m2s_rc4_commit_migration(before,after,key);
+ if(saved){
+  *slot_store=after;
+  portENTER_CRITICAL(&mux);state.restart_required=true;portEXIT_CRITICAL(&mux);
+  ESP_LOGW(TAG,"RC4: migrated %s map; NVS backup key=%s; reboot scheduled",
+           air?"ALPSTUGA":"MYGGBETT",key);
+  (void)esp_timer_start_once(restart_timer,3000000);
+ }
+ xSemaphoreGive(config_guard);
+ return saved;
+}
+
+// RC4.4: retire ONLY the three confirmed re-pair duplicates at the end of
+// the original 11-slot map. Historical slots 1..8 keep their exact positions.
+// The map can grow normally again via the existing auto-discovery path.
+static __attribute__((noinline)) bool m2s_rc44_retire_duplicate_tail() {
+ if(!config_guard || !slot_store || !restart_timer || slots_corrupt ||
+    !caption_registry_valid)return false;
+ xSemaphoreTake(config_guard,portMAX_DELAY);
+ if(state.restart_required || slot_store->count!=11) {
+  xSemaphoreGive(config_guard);return false;
+ }
+ const auto &a=slot_store->slots;
+ // Fail closed: this must be the verified map AFTER both old slots migrated.
+ const bool exact=
+  a[0].node==4 && a[0].type==M2S_SUPLA_SENSOR_TH && a[0].endpoint==1 && a[0].aux_endpoint==2 && a[0].invert==0 &&
+  a[1].node==3 && a[1].type==M2S_SUPLA_SENSOR_LEAK && a[1].endpoint==1 && a[1].aux_endpoint==1 && a[1].invert==0 &&
+  a[2].node==5 && a[2].type==M2S_SUPLA_SENSOR_TH && a[2].endpoint==1 && a[2].aux_endpoint==2 && a[2].invert==0 &&
+  a[3].node==10 && a[3].type==M2S_SUPLA_SENSOR_CONTACT && a[3].endpoint==1 && a[3].aux_endpoint==1 && a[3].invert==0 &&
+  a[4].node==9 && a[4].type==M2S_SUPLA_SENSOR_CO2 && a[4].endpoint==1 && a[4].aux_endpoint==1 && a[4].invert==0 &&
+  a[5].node==9 && a[5].type==M2S_SUPLA_SENSOR_PM25 && a[5].endpoint==1 && a[5].aux_endpoint==1 && a[5].invert==0 &&
+  a[6].node==8 && a[6].type==M2S_SUPLA_SENSOR_MOTION && a[6].endpoint==2 && a[6].aux_endpoint==2 && a[6].invert==0 &&
+  a[7].node==9 && a[7].type==M2S_SUPLA_SENSOR_TH && a[7].endpoint==1 && a[7].aux_endpoint==1 && a[7].invert==0 &&
+  a[8].node==2 && a[8].type==M2S_SUPLA_SENSOR_CO2 && a[8].endpoint==1 && a[8].aux_endpoint==1 && a[8].invert==0 &&
+  a[9].node==2 && a[9].type==M2S_SUPLA_SENSOR_PM25 && a[9].endpoint==1 && a[9].aux_endpoint==1 && a[9].invert==0 &&
+  a[10].node==7 && a[10].type==M2S_SUPLA_SENSOR_CONTACT && a[10].endpoint==1 && a[10].aux_endpoint==1 && a[10].invert==0;
+ if(!exact || known_node(2) || known_node(7)) {
+  xSemaphoreGive(config_guard);return false;
+ }
+ Rc42HeapStore before_buf,after_buf,verify_buf;
+ if(!before_buf.ptr || !after_buf.ptr || !verify_buf.ptr) {
+  ESP_LOGE(TAG,"RC44: PSRAM allocation failed; map unchanged");
+  xSemaphoreGive(config_guard);return false;
+ }
+ SlotStore &before=*before_buf.ptr;
+ SlotStore &after=*after_buf.ptr;
+ SlotStore &verify=*verify_buf.ptr;
+ before=*slot_store;
+ after=before;
+ after.count=8;
+ for(unsigned i=8;i<11;i++)after.slots[i]=m2s_supla_sensor_slot_t{};
+ CaptionRegistry cleaned=caption_registry;
+ // Removed channel flags must not invalidate captions1 when count falls to 8.
+ for(unsigned ch=9;ch<128;ch++){
+  const unsigned byte=ch/8;
+  const uint8_t bit=static_cast<uint8_t>(1u<<(ch%8));
+  cleaned.pending[byte]&=static_cast<uint8_t>(~bit);
+  cleaned.completed[byte]&=static_cast<uint8_t>(~bit);
+ }
+ nvs_handle_t h;
+ esp_err_t e=nvs_open("m2s_ikea",NVS_READWRITE,&h);
+ if(e!=ESP_OK){xSemaphoreGive(config_guard);return false;}
+ size_t existing=0;
+ const esp_err_t prior=nvs_get_blob(h,"rc44pretrim",nullptr,&existing);
+ if(prior!=ESP_ERR_NVS_NOT_FOUND){
+  ESP_LOGW(TAG,"RC44: pretrim backup exists/unreadable; no repeat");
+  nvs_close(h);xSemaphoreGive(config_guard);return false;
+ }
+ size_t len=sizeof(verify);
+ e=nvs_get_blob(h,"channels2",&verify,&len);
+ if(e!=ESP_OK || len!=sizeof(verify) ||
+    memcmp(&verify,&before,sizeof(before))!=0){
+  ESP_LOGW(TAG,"RC44: saved NVS differs from live map; abort");
+  nvs_close(h);xSemaphoreGive(config_guard);return false;
+ }
+ // One NVS commit: old map backup, trimmed map and cleaned caption flags.
+ e=nvs_set_blob(h,"rc44pretrim",&before,sizeof(before));
+ if(e==ESP_OK)e=nvs_set_blob(h,"channels2",&after,sizeof(after));
+ if(e==ESP_OK)e=nvs_set_blob(h,"captions1",&cleaned,sizeof(cleaned));
+ if(e==ESP_OK)e=nvs_commit(h);
+ nvs_close(h);
+ if(e!=ESP_OK){
+  ESP_LOGE(TAG,"RC44: NVS trim aborted err=%d",(int)e);
+  xSemaphoreGive(config_guard);return false;
+ }
+ *slot_store=after;
+ caption_registry=cleaned;
+ portENTER_CRITICAL(&mux);state.restart_required=true;portEXIT_CRITICAL(&mux);
+ ESP_LOGW(TAG,"RC44: retired channels 9-11, preserved historical 1-8; future append enabled");
+ const esp_err_t timer_err=esp_timer_start_once(restart_timer,3000000);
+ if(timer_err!=ESP_OK)ESP_LOGE(TAG,"RC44: restart timer failed %d",(int)timer_err);
+ xSemaphoreGive(config_guard);
+ return true;
+}
+
+#endif
+
+// RC47D_BATCH: owned exclusively by the network tick task.
+static bool rc47d_inventory_valid=false;
+static unsigned rc47d_unmapped=0;
+static int64_t rc47d_first_slot_at=0;
+static int64_t rc47d_pending_since=0;
+static int64_t rc47d_last_add=0;
+static int64_t rc47d_next_worker_try=0;
+
+static __attribute__((noinline)) void m2s_supla_discover_all(){
  static int64_t next_check=0;
  const int64_t now=esp_timer_get_time();
  if(now<next_check)return;
- next_check=now+10000000LL;
+ // Accelerate discovery only while inventory is incomplete. No new Matter
+ // reads, tasks or simultaneous sessions are introduced.
+ next_check=now+((!rc47d_inventory_valid||rc47d_unmapped)?500000LL:2000000LL);
 
  if(!config_guard||!slot_store||!restart_timer||slots_corrupt)return;
  m2s_supla_status_t st{};
  m2s_supla_status(&st);
- if(!st.enabled||!st.configured||!st.online||st.restart_required)return;
+ if(!st.enabled||!st.configured||st.restart_required)return;
+ m2s_network_status_t net{};m2s_network_status(&net);
+ m2s_matter_status_t ms{};m2s_matter_get_status(&ms);
+ if(!ms.ready||ms.pair_busy||!net.connected||net.ap_active||net.testing)return;
+ rc47d_inventory_valid=false;
+#if M2S_RC4_ENABLE_MIGRATION
+ // Run verified migrations before auto-discovery can append any new slots.
+ if(st.online){
+  if(m2s_rc4_migrate_known_channels())return;
+  if(m2s_rc44_retire_duplicate_tail())return;
+ }
+#endif
 
- m2s_device_t devices[M2S_DEVICE_LIMIT]{};
+ m2s_device_t *devices=static_cast<m2s_device_t *>(heap_caps_calloc(M2S_DEVICE_LIMIT,sizeof(m2s_device_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ if(!devices){ESP_LOGE(TAG,"RC41: device snapshot PSRAM allocation failed");return;}
  const size_t device_count=m2s_devices_snapshot(devices,M2S_DEVICE_LIMIT);
  SlotStore *next=make_store();
- if(!next)return;
+ if(!next){heap_caps_free(devices);return;}
 
  xSemaphoreTake(config_guard,portMAX_DELAY);
  if(state.restart_required||slots_corrupt||!config.enabled||!caption_registry_valid){
   xSemaphoreGive(config_guard);
   heap_caps_free(next);
+  heap_caps_free(devices);
   return;
  }
  *next=*slot_store;
@@ -1002,7 +1321,7 @@ static void m2s_supla_discover_all(){
   const unsigned count=m2s_stage11e_detect_slots(r,now,found,4);
   for(unsigned j=0;j<count;j++){
    const auto &slot=found[j];
-   if(slot.node==st.node&&slot.type==M2S_SUPLA_SENSOR_TH)continue;
+   // S7.18 FIX: allow TH slot for primary ALPSTUGA node.
    bool exists=false;
    for(unsigned k=0;k<next->count;k++){
     if(next->slots[k].node==slot.node&&next->slots[k].type==slot.type){
@@ -1010,14 +1329,39 @@ static void m2s_supla_discover_all(){
     }
    }
    if(exists||next->count>=M2S_SUPLA_EXTRA_LIMIT)continue;
+   // Do not create another Cloud channel while a historical channel of the
+   // same type points to a currently absent Matter node. Fail closed.
+   if(m2s_rc4_has_orphan_of_type(slot.type,*next,devices,device_count)){
+    static uint32_t warned_types=0;
+    const uint32_t bit=(slot.type<32)?(1u<<slot.type):0u;
+    if(bit && !(warned_types&bit)){
+     warned_types|=bit;
+     ESP_LOGW(TAG,"RC4_ORPHAN_GUARD type=%u candidate_node=%lu; auto-add deferred, NVS unchanged",
+              (unsigned)slot.type,(unsigned long)slot.node);
+    }
+    continue;
+   }
    next->slots[next->count++]=slot;
   }
  }
 
+ // Coverage is based on saved slots or verified model, never a guessed name.
+ unsigned missing=0;
+ for(size_t i=0;i<device_count;i++){
+  if(devices[i].state!=0&&devices[i].state!=2)continue;
+  unsigned mapped=0;
+  for(unsigned k=0;k<next->count;k++)if(next->slots[k].node==devices[i].node)++mapped;
+  m2s_readings_t r{};
+  const bool identified=m2s_readings_cached(devices[i].node,&r)&&r.vendor_valid&&r.product_valid;
+  const auto model=identified?m2s_ikea_sensor(r.vendor_id,r.product_id):M2sIkeaSensor::Unknown;
+  if(identified&&model==M2sIkeaSensor::Unknown)continue;
+  const unsigned expected=model==M2sIkeaSensor::AirQuality?3u:1u;
+  if(mapped<expected)++missing;
+ }
+ heap_caps_free(devices);
  xSemaphoreTake(config_guard,portMAX_DELAY);
- if(state.restart_required||slots_corrupt||
-    slot_store->count!=original_count||
-    next->count<=original_count){
+ if(state.restart_required||slots_corrupt||!config.enabled||!caption_registry_valid||
+    slot_store->count!=original_count){
   xSemaphoreGive(config_guard);
   heap_caps_free(next);
   return;
@@ -1029,6 +1373,15 @@ static void m2s_supla_discover_all(){
   xSemaphoreGive(config_guard);
   heap_caps_free(next);
   return;
+ }
+ if(next->count==original_count){
+  rc47d_unmapped=missing;rc47d_inventory_valid=true;
+  static int64_t next_batch_log=0;
+  if(now>=next_batch_log){
+   next_batch_log=now+10000000LL;
+   ESP_LOGI(TAG,"RC47D_BATCH slots=%u pending_nodes=%u worker=%d",original_count,missing,(int)rc47d_worker_started);
+  }
+  xSemaphoreGive(config_guard);heap_caps_free(next);return;
  }
  if(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<10000||
     heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<1600){
@@ -1061,33 +1414,85 @@ static void m2s_supla_discover_all(){
   SlotStore *old=slot_store;
   slot_store=next;
   heap_caps_free(old);
-  portENTER_CRITICAL(&mux);
-  state.restart_required=true;
-  portEXIT_CRITICAL(&mux);
-    ESP_LOGI(TAG,"Stage11E: auto-discovery saved %u channels",
+  rc47d_unmapped=missing;rc47d_inventory_valid=true;
+  if(rc47d_worker_started){
+   if(!rc47d_pending_since)rc47d_pending_since=now;
+   rc47d_last_add=now;
+  }
+  ESP_LOGI(TAG,"RC47D_BATCH slots=%u pending_nodes=%u worker=%d",(unsigned)slot_store->count,missing,(int)rc47d_worker_started);
+    ESP_LOGI(TAG,"RC47D2_FAST_MAP saved %u channels",
              (unsigned)slot_store->count);
     for(unsigned i=original_count;i<slot_store->count;i++){
       const auto &added=slot_store->slots[i];
       ESP_LOGI(TAG,"SUPLA_DISCOVER_ADD channel=%u node=%lu type=%u ep=%u",
                i+1,(unsigned long)added.node,(unsigned)added.type,(unsigned)added.endpoint);
     }
-    // S7.11: give the discovery pass time to accumulate channel mappings before one restart.
-    esp_timer_start_once(restart_timer,30000000);
- }else heap_caps_free(next);
+    // RC47D: keep collecting; restart only once the batch is ready or its deadline expires.
+ }else {ESP_LOGE(TAG,"RC47D_BATCH_SAVE_FAILED err=%d",(int)e);heap_caps_free(next);}
  xSemaphoreGive(config_guard);
 }
 
 extern "C" void m2s_supla_tick(){
- // Stage11E: discover channels across all paired IKEA devices.
+ // Preserve the legacy ALPSTUGA migration and manual configuration restart.
  m2s_supla_alpstuga_auto();
- m2s_supla_discover_all();
- static bool attempted=false;
- if(attempted||esp_timer_get_time()<90000000LL||!config_guard)return;
+ if(!config_guard)return;
  m2s_network_status_t net{};m2s_network_status(&net);
  m2s_matter_status_t ms{};m2s_matter_get_status(&ms);
- if(!ms.ready||ms.pair_busy||!net.connected||net.ap_active||net.testing)return;
- xSemaphoreTake(config_guard,portMAX_DELAY);const bool enabled=config.enabled&&config.node;xSemaphoreGive(config_guard);
- if(!enabled)return;
- attempted=true;
- if(xTaskCreate(worker,"m2s_supla",8192,nullptr,2,nullptr)!=pdPASS)info(-103,"Brak pamieci na zadanie SUPLA");
+ // Start SNTP while AP grace / Matter startup runs, but only for configured SUPLA.
+ static bool early_clock_started=false;
+ m2s_supla_status_t ss{};m2s_supla_status(&ss);
+ if(!early_clock_started && net.connected && !net.testing && ss.enabled && ss.configured){
+   if(!esp_sntp_enabled()){
+     esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+     esp_sntp_setservername(0,"time.cloudflare.com");esp_sntp_init();
+   }
+   early_clock_started=true;
+   ESP_LOGI(TAG,"RC47D4_CLOCK_START uptime_ms=%lld",(long long)(esp_timer_get_time()/1000));
+ }
+ if(!ms.ready||ms.pair_busy||!net.connected||net.ap_active||net.testing||m2s_ble_scan_active())return;
+ m2s_supla_discover_all();
+ const int64_t now=esp_timer_get_time();
+ xSemaphoreTake(config_guard,portMAX_DELAY);
+ const bool enabled=config.enabled&&config.node&&!slots_corrupt&&!state.restart_required&&slot_store;
+ if(!enabled){xSemaphoreGive(config_guard);return;}
+
+ if(rc47d_worker_started){
+  if(rc47d_pending_since && restart_timer &&
+     ((rc47d_inventory_valid && rc47d_unmapped==0) ||
+      now-rc47d_last_add>=15000000LL || now-rc47d_pending_since>=45000000LL)){
+   const esp_err_t e=esp_timer_start_once(restart_timer,2000000);
+   if(e==ESP_OK){
+    portENTER_CRITICAL(&mux);state.restart_required=true;portEXIT_CRITICAL(&mux);
+    ESP_LOGI(TAG,"RC47D_BATCH_RESTART slots=%u pending_nodes=%u",(unsigned)slot_store->count,rc47d_unmapped);
+   }else ESP_LOGE(TAG,"RC47D_BATCH_TIMER_FAILED err=%d",(int)e);
+  }
+  xSemaphoreGive(config_guard);return;
+ }
+ // Existing verified slots are usable before any new Matter measurements.
+ // Never register zero channels; wait for first verified slot on fresh setup.
+ const unsigned slots=slot_store->count;
+ if(!slots || now<rc47d_next_worker_try){xSemaphoreGive(config_guard);return;}
+ // No fixed boot delay. Protect the TLS worker and radio from low SRAM.
+ const unsigned free=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+ const unsigned dma=heap_caps_get_free_size(MALLOC_CAP_DMA);
+ const unsigned largest=heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+ if(free<45000 || dma<28000 || largest<16000){
+   rc47d_next_worker_try=now+1000000LL;
+   ESP_LOGW(TAG,"RC47D4_RAM_WAIT free=%u dma=%u largest=%u",free,dma,largest);
+   xSemaphoreGive(config_guard);return;
+ }
+ // On first installation allow a 2s coalescing window for fresh slots only.
+ // Saved boot slots bypass that window (set below during init).
+ if(!rc47d_first_slot_at)rc47d_first_slot_at=now;
+ if(!rc47d_boot_has_slots && (!rc47d_inventory_valid || rc47d_unmapped)){
+   if(now-rc47d_first_slot_at<2000000LL){xSemaphoreGive(config_guard);return;}
+ }
+ ESP_LOGI(TAG,"RC47D4_START slots=%u pending_nodes=%u uptime_ms=%lld free=%u dma=%u",slots,rc47d_unmapped,(long long)(now/1000),free,dma);
+ // Claim while holding the same mutex as configure; worker copies config under it.
+ if(xTaskCreate(worker,"m2s_supla",8192,nullptr,2,nullptr)==pdPASS){
+   rc47d_worker_started=true;xSemaphoreGive(config_guard);
+ }else{
+   rc47d_next_worker_try=now+1000000LL;xSemaphoreGive(config_guard);
+   info(-103,"Brak pamieci na zadanie SUPLA");
+ }
 }

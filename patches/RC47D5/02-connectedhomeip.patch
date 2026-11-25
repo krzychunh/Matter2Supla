@@ -1,0 +1,329 @@
+diff --git a/src/controller/CHIPDeviceController.cpp b/src/controller/CHIPDeviceController.cpp
+index 4a6e69d4..3c2c34e6 100644
+--- a/src/controller/CHIPDeviceController.cpp
++++ b/src/controller/CHIPDeviceController.cpp
+@@ -3827,7 +3827,7 @@ void DeviceCommissioner::PerformCommissioningStep(DeviceProxy * proxy, Commissio
+         // StayActive Command happens over CASE Connection
+         IcdManagement::Commands::StayActiveRequest::Type request;
+         request.stayActiveDuration = params.GetICDStayActiveDurationMsec().Value();
+-        ChipLogError(Controller, "Send ICD StayActive with Duration %u", request.stayActiveDuration);
++        ChipLogError(Controller, "Send ICD StayActive with Duration %" PRIu32, request.stayActiveDuration);
+         CHIP_ERROR err =
+             SendCommissioningCommand(proxy, request, OnICDManagementStayActiveResponse, OnBasicFailure, endpoint, timeout);
+         if (err != CHIP_NO_ERROR)
+diff --git a/src/platform/ESP32/BLEManagerImpl.h b/src/platform/ESP32/BLEManagerImpl.h
+index ccb04901..7eb5559a 100644
+--- a/src/platform/ESP32/BLEManagerImpl.h
++++ b/src/platform/ESP32/BLEManagerImpl.h
+@@ -135,6 +135,9 @@ public:
+     BLEManagerImpl() {}
+ #ifdef CONFIG_ENABLE_ESP32_BLE_CONTROLLER
+     CHIP_ERROR ConfigureBle(uint32_t aAdapterId, bool aIsCentral);
++#if CONFIG_BT_NIMBLE_ENABLED && CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && (!defined(CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER) || !CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER)
++    CHIP_ERROR M2SEnsureBle(); // caller holds CHIP stack lock
++#endif
+ #ifdef CONFIG_BT_BLUEDROID_ENABLED
+     static void gattc_profile_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if, esp_ble_gattc_cb_param_t * param);
+ #endif // CONFIG_BT_BLUEDROID_ENABLED
+@@ -387,6 +390,11 @@ private:
+     void CleanScanConfig();
+     BLEScanConfig mBLEScanConfig;
+     bool mIsCentral;
++#if CONFIG_BT_NIMBLE_ENABLED && CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && (!defined(CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER) || !CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER)
++    bool mM2SBleFault = false;
++    int64_t mM2SLastUseUs = 0;
++    static void M2SIdleTimer(System::Layer *, void *);
++#endif
+ #endif // CONFIG_ENABLE_ESP32_BLE_CONTROLLER
+ 
+     static void DriveBLEState(intptr_t arg);
+diff --git a/src/platform/ESP32/BUILD.gn b/src/platform/ESP32/BUILD.gn
+index f0a940fa..5616134e 100644
+--- a/src/platform/ESP32/BUILD.gn
++++ b/src/platform/ESP32/BUILD.gn
+@@ -134,7 +134,11 @@ static_library("ESP32") {
+   }
+ 
+   if (chip_mdns == "platform") {
+-    sources += [ "DnssdImpl.cpp" ]
++    sources += [
++      "DnssdImpl.cpp",
++      "ESP32DnssdImpl.cpp",
++      "ESP32DnssdImpl.h",
++    ]
+   }
+ 
+   if (chip_enable_ethernet) {
+@@ -145,12 +149,6 @@ static_library("ESP32") {
+   }
+ 
+   if (chip_enable_ethernet || chip_enable_wifi) {
+-    if (chip_mdns == "platform") {
+-      sources += [
+-        "ESP32DnssdImpl.cpp",
+-        "ESP32DnssdImpl.h",
+-      ]
+-    }
+     if (chip_mdns == "minimal") {
+       sources += [ "ESP32EndpointQueueFilter.h" ]
+     }
+diff --git a/src/platform/ESP32/DnssdImpl.cpp b/src/platform/ESP32/DnssdImpl.cpp
+index df83ec81..0440a1ce 100644
+--- a/src/platform/ESP32/DnssdImpl.cpp
++++ b/src/platform/ESP32/DnssdImpl.cpp
+@@ -19,13 +19,19 @@
+ #include "platform/CHIPDeviceLayer.h"
+ #include "platform/ESP32/ESP32Utils.h"
+ 
++#if defined(CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI)
++#define M2S_USE_ESP_MDNS 1
++#else
++#define M2S_USE_ESP_MDNS 0
++#endif
++
+ #include <lib/support/CHIPMem.h>
+ #include <lib/support/CodeUtils.h>
+ #include <lib/support/logging/CHIPLogging.h>
+ #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
+ #include <platform/OpenThread/OpenThreadDnssdImpl.h>
+ #endif
+-#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET
++#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET || M2S_USE_ESP_MDNS
+ #include <platform/ESP32/ESP32DnssdImpl.h>
+ #endif
+ 
+@@ -37,7 +43,7 @@ namespace Dnssd {
+ 
+ CHIP_ERROR ChipDnssdInit(DnssdAsyncReturnCallback initCallback, DnssdAsyncReturnCallback errorCallback, void * context)
+ {
+-#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET
++#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET || M2S_USE_ESP_MDNS
+     ReturnErrorOnFailure(EspDnssdInit(initCallback, errorCallback, context));
+ #endif
+ #if CHIP_DEVICE_CONFIG_ENABLE_THREAD && CHIP_DEVICE_CONFIG_ENABLE_THREAD_SRP_CLIENT
+@@ -50,7 +56,7 @@ void ChipDnssdShutdown() {}
+ 
+ CHIP_ERROR ChipDnssdPublishService(const DnssdService * service, DnssdPublishCallback callback, void * context)
+ {
+-#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET
++#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET || M2S_USE_ESP_MDNS
+     ReturnErrorOnFailure(EspDnssdPublishService(service, callback, context));
+ #endif
+ #if CHIP_DEVICE_CONFIG_ENABLE_THREAD && CHIP_DEVICE_CONFIG_ENABLE_THREAD_SRP_CLIENT
+@@ -64,7 +70,7 @@ CHIP_ERROR ChipDnssdPublishService(const DnssdService * service, DnssdPublishCal
+ 
+ CHIP_ERROR ChipDnssdRemoveServices()
+ {
+-#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET
++#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET || M2S_USE_ESP_MDNS
+     ReturnErrorOnFailure(EspDnssdRemoveServices());
+ #endif
+ #if CHIP_DEVICE_CONFIG_ENABLE_THREAD && CHIP_DEVICE_CONFIG_ENABLE_THREAD_SRP_CLIENT
+@@ -91,8 +97,8 @@ CHIP_ERROR ChipDnssdBrowse(const char * type, DnssdServiceProtocol protocol, chi
+                            chip::Inet::InterfaceId interface, DnssdBrowseCallback callback, void * context,
+                            intptr_t * browseIdentifier)
+ {
+-#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET
+-    if (ConnectivityMgr().IsWiFiStationProvisioned() || ESP32Utils::HasIPv6LinkLocalAddress(ESP32Utils::kDefaultEthernetNetifKey))
++#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET || M2S_USE_ESP_MDNS
++    if (M2S_USE_ESP_MDNS || ConnectivityMgr().IsWiFiStationProvisioned() || ESP32Utils::HasIPv6LinkLocalAddress(ESP32Utils::kDefaultEthernetNetifKey))
+     {
+         ReturnErrorOnFailure(EspDnssdBrowse(type, protocol, addressType, interface, callback, context, browseIdentifier));
+     }
+@@ -114,8 +120,8 @@ CHIP_ERROR ChipDnssdStopBrowse(intptr_t browseIdentifier)
+ CHIP_ERROR ChipDnssdResolve(DnssdService * service, chip::Inet::InterfaceId interface, DnssdResolveCallback callback,
+                             void * context)
+ {
+-#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET
+-    if (ConnectivityMgr().IsWiFiStationProvisioned() || ESP32Utils::HasIPv6LinkLocalAddress(ESP32Utils::kDefaultEthernetNetifKey))
++#if CHIP_DEVICE_CONFIG_ENABLE_WIFI || CHIP_DEVICE_CONFIG_ENABLE_ETHERNET || M2S_USE_ESP_MDNS
++    if (M2S_USE_ESP_MDNS || ConnectivityMgr().IsWiFiStationProvisioned() || ESP32Utils::HasIPv6LinkLocalAddress(ESP32Utils::kDefaultEthernetNetifKey))
+     {
+         ReturnErrorOnFailure(EspDnssdResolve(service, interface, callback, context));
+     }
+diff --git a/src/platform/ESP32/nimble/BLEManagerImpl.cpp b/src/platform/ESP32/nimble/BLEManagerImpl.cpp
+index 0db81bd9..8d8eab43 100644
+--- a/src/platform/ESP32/nimble/BLEManagerImpl.cpp
++++ b/src/platform/ESP32/nimble/BLEManagerImpl.cpp
+@@ -46,6 +46,32 @@
+ #include "esp_bt.h"
+ #endif
+ #include "esp_log.h"
++#include "esp_heap_caps.h"
++#include "esp_timer.h"
++#include "host/ble_gap.h"
++#if CONFIG_ENABLE_ESP32_BLE_CONTROLLER && CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && (!defined(CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER) || !CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER)
++extern "C" bool m2s_ble_pair_idle(void) __attribute__((weak));
++#endif
++
++// Stage 9C: diagnostics for the manual Matter controller BLE build.
++static void m2s_ble_init_heap(const char *stage)
++{
++#if CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && CONFIG_ENABLE_ESP32_BLE_CONTROLLER
++    const unsigned internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
++    const unsigned dma = internal | MALLOC_CAP_DMA;
++    ESP_LOGI("M2S_BLE_INIT",
++             "%s: internal_free=%zu internal_largest=%zu "
++             "dma_free=%zu dma_largest=%zu psram_free=%zu",
++             stage,
++             heap_caps_get_free_size(internal),
++             heap_caps_get_largest_free_block(internal),
++             heap_caps_get_free_size(dma),
++             heap_caps_get_largest_free_block(dma),
++             heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
++#else
++    (void) stage;
++#endif
++}
+ 
+ #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
+ #include "esp_nimble_hci.h"
+@@ -751,6 +777,11 @@ void BLEManagerImpl::DriveBLEState(void)
+         return;
+     }
+ 
++#if CONFIG_ENABLE_ESP32_BLE_CONTROLLER && CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && (!defined(CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER) || !CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER)
++    // Controller-only build: network Matter does not require a running BLE radio.
++    if (!mFlags.Has(Flags::kESPBLELayerInitialized))
++        return;
++#endif
+     // Initializes the ESP BLE layer if needed.
+     if (mServiceMode == ConnectivityManager::kCHIPoBLEServiceMode_Enabled && !mFlags.Has(Flags::kESPBLELayerInitialized))
+     {
+@@ -967,7 +998,13 @@ CHIP_ERROR BLEManagerImpl::InitESPBleLayer(void)
+ #if ESP_IDF_VERSION <= ESP_IDF_VERSION_VAL(5, 0, 1)
+     nimble_port_init();
+ #else
++    m2s_ble_init_heap("before_nimble_port_init");
+     err = MapBLEError(nimble_port_init());
++    m2s_ble_init_heap("after_nimble_port_init");
++    if (err != CHIP_NO_ERROR)
++    {
++        ChipLogError(Ble, "M2S nimble_port_init failed: %" CHIP_ERROR_FORMAT, err.Format());
++    }
+     SuccessOrExit(err);
+ #endif
+ 
+@@ -1006,9 +1043,12 @@ CHIP_ERROR BLEManagerImpl::InitESPBleLayer(void)
+     }
+ 
+     ble_store_config_init();
++    m2s_ble_init_heap("before_nimble_host_task");
+     nimble_port_freertos_init(bleprph_host_task);
++    m2s_ble_init_heap("after_nimble_host_task");
+ 
+     xSemaphoreTake(semaphoreHandle, portMAX_DELAY);
++    m2s_ble_init_heap("after_nimble_host_sync");
+     vSemaphoreDelete(semaphoreHandle);
+     semaphoreHandle = NULL;
+ 
+@@ -1017,9 +1057,78 @@ CHIP_ERROR BLEManagerImpl::InitESPBleLayer(void)
+ 
+     err = bleprph_set_random_addr();
+ exit:
++    m2s_ble_init_heap("ble_layer_init_exit");
++    if (err != CHIP_NO_ERROR)
++    {
++        ChipLogError(Ble, "M2S InitESPBleLayer failed: %" CHIP_ERROR_FORMAT, err.Format());
++    }
+     return err;
+ }
+ 
++#if CONFIG_ENABLE_ESP32_BLE_CONTROLLER && CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && (!defined(CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER) || !CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER)
++CHIP_ERROR BLEManagerImpl::M2SEnsureBle()
++{
++    if (!mIsCentral || mM2SBleFault || mFlags.Has(Flags::kBleDeinitAndMemReleased))
++        return CHIP_ERROR_INCORRECT_STATE;
++    if (!mFlags.Has(Flags::kESPBLELayerInitialized))
++    {
++        // Do not race with the old FreeRTOS host task's final exit.
++        if (xTaskGetHandle("nimble_host") != nullptr)
++            return CHIP_ERROR_INCORRECT_STATE;
++        mFlags.Clear(Flags::kAdvertisingEnabled);
++        mFlags.Clear(Flags::kFastAdvertisingEnabled);
++        m2s_ble_init_heap("RC47B_before_wake");
++        CHIP_ERROR err = InitESPBleLayer();
++        if (err != CHIP_NO_ERROR)
++        {
++            mM2SBleFault = true; // partial initialization must not be repeated blindly
++            return err;
++        }
++        m2s_ble_init_heap("RC47B_after_wake");
++    }
++    if (!ble_hs_synced())
++        return CHIP_ERROR_INCORRECT_STATE;
++    mM2SLastUseUs = esp_timer_get_time();
++    SystemLayer().CancelTimer(M2SIdleTimer, nullptr);
++    CHIP_ERROR timerErr = SystemLayer().StartTimer(System::Clock::Seconds32(10), M2SIdleTimer, nullptr);
++    if (timerErr != CHIP_NO_ERROR)
++        ChipLogError(Ble, "M2S RC47B idle timer unavailable; BLE kept active");
++    return CHIP_NO_ERROR;
++}
++
++void BLEManagerImpl::M2SIdleTimer(System::Layer *, void *)
++{
++    auto &self = sInstance;
++    if (self.mM2SBleFault || !self.mFlags.Has(Flags::kESPBLELayerInitialized))
++        return;
++    const int64_t now = esp_timer_get_time();
++    if (!m2s_ble_pair_idle || !m2s_ble_pair_idle() || self.mNumGAPCons != 0 ||
++        self.mBLEScanConfig.mBleScanState != BleScanState::kNotScanning ||
++        !ble_hs_synced() || ble_gap_disc_active())
++        self.mM2SLastUseUs = now;
++    if (now - self.mM2SLastUseUs < 120000000LL)
++    {
++        CHIP_ERROR err = SystemLayer().StartTimer(System::Clock::Seconds32(10), M2SIdleTimer, nullptr);
++        if (err != CHIP_NO_ERROR)
++            ChipLogError(Ble, "M2S RC47B idle timer unavailable; BLE kept active");
++        return;
++    }
++    m2s_ble_init_heap("RC47B_before_sleep");
++    CHIP_ERROR err = self.DeinitBLE(); // reversible: never ClaimBLEMemory/esp_bt_mem_release
++    if (err != CHIP_NO_ERROR)
++    {
++        self.mM2SBleFault = true;
++        ChipLogError(Ble, "M2S RC47B BLE stop failed; reboot needed before BLE reuse");
++        return;
++    }
++    self.mFlags.Clear(Flags::kESPBLELayerInitialized);
++    self.mFlags.Clear(Flags::kGATTServiceStarted);
++    self.mFlags.Clear(Flags::kAdvertisingConfigured);
++    self.mFlags.Clear(Flags::kAdvertisingRefreshNeeded);
++    m2s_ble_init_heap("RC47B_after_sleep");
++}
++#endif
++
+ void BLEManagerImpl::DeinitESPBleLayer()
+ {
+     VerifyOrReturn(DeinitBLE() == CHIP_NO_ERROR);
+@@ -1066,7 +1175,12 @@ CHIP_ERROR BLEManagerImpl::DeinitBLE()
+     VerifyOrReturnError(ble_hs_is_enabled(), CHIP_ERROR_INCORRECT_STATE, ChipLogProgress(DeviceLayer, "BLE already deinited"));
+     VerifyOrReturnError(0 == nimble_port_stop(), MapBLEError(ESP_FAIL), ChipLogError(DeviceLayer, "nimble_port_stop() failed"));
+ 
++#if ESP_IDF_VERSION > ESP_IDF_VERSION_VAL(5, 0, 1)
++    err = nimble_port_deinit();
++    VerifyOrReturnError(err == ESP_OK, MapBLEError(err));
++#else
+     nimble_port_deinit();
++#endif
+ 
+ #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
+     err = esp_nimble_hci_and_controller_deinit();
+@@ -2111,7 +2225,17 @@ void BLEManagerImpl::OnScanComplete()
+ 
+ void BLEManagerImpl::InitiateScan(BleScanState scanType)
+ {
++#if CONFIG_M2S_MATTER_CONTROLLER_MANUAL_CLI && (!defined(CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER) || !CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER)
++    CHIP_ERROR wakeErr = M2SEnsureBle();
++    if (wakeErr != CHIP_NO_ERROR)
++    {
++        mBLEScanConfig.mBleScanState = BleScanState::kNotScanning;
++        BleConnectionDelegate::OnConnectionError(mBLEScanConfig.mAppState, wakeErr);
++        return;
++    }
++#else
+     DriveBLEState();
++#endif
+ 
+     // Check for a valid scan type
+     if (scanType == BleScanState::kNotScanning)
