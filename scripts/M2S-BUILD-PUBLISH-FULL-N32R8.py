@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+# M2S-ID: k.goraczko@gmail.com-C3BFD18E6F64
+
 """Build/publish a verified ESP32-C5 N32R8 FULL @0x0 image from local compiled FIX1 artifacts.
 
 Offline merge: no ESP-IDF dependencies. The merged image only includes the

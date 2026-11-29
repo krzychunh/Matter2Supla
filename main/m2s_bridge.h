@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-AB0AB3F39028
+
 #pragma once
 
 #ifdef __cplusplus

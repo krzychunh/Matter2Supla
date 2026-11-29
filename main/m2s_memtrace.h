@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-CB2035CF70FB
+
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

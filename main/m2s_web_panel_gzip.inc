@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-90D8DF9DAC7E
+
 // Panel version RC4.7D.5; synchronized read control.
 static const unsigned char m2s_panel_gzip[] = {
     0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x03, 0xec, 0xbd, 0x6b, 0x6f, 0x1b, 0x49,

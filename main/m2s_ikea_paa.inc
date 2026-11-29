@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-8839CB4123A9
+
 // IKEA production PAA from CSA DCL; SHA256:
 // c082419ec362c074046763e4eda04fdaacb4439380b8976d2f561a6b7f83eba1
 #if CONFIG_CUSTOM_ATTESTATION_TRUST_STORE

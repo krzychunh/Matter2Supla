@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-C3347AA91C47
+
 #include "sdkconfig.h"
 #include "m2s_matter_controller.h"
 #include "m2s_matter_api.h"

@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-9B095936602C -->
+
 ## RC4.7D.5 BETA - 2026-11-25
 
 - Adaptive parallel Matter sensor recovery (up to 2 concurrent reads).

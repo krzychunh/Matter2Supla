@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-1D356FC12F57 -->
+
 # Galeria panelu WWW Matter2Supla
 
 Cztery rzeczywiste zrzuty ekranu udostępnione przez autora projektu i zanonimizowane przed publikacją:

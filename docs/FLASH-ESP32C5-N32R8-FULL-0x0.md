@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-F7BFD18AF0DB -->
+
 # Matter2Supla S7.17 HTTP PSRAM FIX1 — FULL-0x0 dla ESP32-C5 N32R8
 
 **Wersja:** S7.17 HTTP PSRAM FIX1 Beta (23.11.2026).  

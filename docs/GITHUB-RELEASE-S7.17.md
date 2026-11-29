@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-A7392242E795 -->
+
 # Matter2Supla S7.17 HTTP PSRAM FIX1 — ESP32-C5 N16R8 / N32R8
 
 **Wydanie Beta** · ESP-IDF 5.5.6 · ESP-Matter v1.5 · Matter over Thread → SUPLA

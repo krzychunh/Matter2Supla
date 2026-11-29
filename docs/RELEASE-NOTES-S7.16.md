@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-78AA44F6D90C -->
+
 # Matter2Supla Beta — Stage11E S7.16 FIX1
 
 **ESP32-C5 · Matter over Thread → SUPLA**

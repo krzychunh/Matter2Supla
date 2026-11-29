@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-16E06F0B4546 -->
+
 # Matter2Supla S7.17 HTTP PSRAM FIX1 — ESP32-C5 N16R8
 
 **Cel:** ESP32-C5, **16 MB Flash / 8 MB PSRAM**, kompilacja pełnego obrazu `FULL-0x0.bin` i aplikacji `APP-0x20000.bin`.

@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-B6D363290312
+
 #include "m2s_memtrace.h"
 #include <stdarg.h>
 #include <stdio.h>

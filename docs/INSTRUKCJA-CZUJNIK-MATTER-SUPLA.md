@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-F093AF28114B -->
+
 # Dodawanie czujnika Matter do SUPLA — Matter2Supla S7.16
 
 ## Przed rozpoczęciem

@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-7D37A3FD1DEA
+
 #include "m2s_matter_controller.h"
 
 #include <esp_matter.h>

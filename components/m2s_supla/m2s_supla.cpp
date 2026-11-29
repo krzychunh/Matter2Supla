@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-30FC824F0802
+
 // Native ESP-IDF component: deliberately has no Arduino component dependency.
 #include "m2s_supla.h"
 #include "m2s_network.h"

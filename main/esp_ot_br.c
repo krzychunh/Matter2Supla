@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-094DCC1B5006
+
 #include "m2s_supla.h"
 #include "m2s_diag.h"
 void m2s_readings_init(void);

@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-56A89CCA504D -->
+
 # RC4.7D.5 recovery guide
 
 1. Clone this private repository.

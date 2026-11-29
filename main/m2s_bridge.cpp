@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-E3BCB1BCCD91
+
 // Matter2Supla v0.9.1: diagnostyka backbone netif i ostrozny restart Thread.
 // Nie zmienia datasetu, NVS ani konfiguracji interfejsow.
 #include "m2s_bridge.h"

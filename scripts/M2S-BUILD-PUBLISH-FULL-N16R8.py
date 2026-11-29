@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+# M2S-ID: k.goraczko@gmail.com-5B4AAD52EA6D
+
 """Build ESP32-C5 N16R8 S7.17 HTTP PSRAM FIX1 firmware from WSL sources.
 
 This does NOT reuse/rename N32R8 binaries: it builds using an independent

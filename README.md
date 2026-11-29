@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-EBE0660BEAA9 -->
+
 ## Current development version: RC4.7D.5 BETA
 
 **ULTRA FAST ONLINE - 2026-11-25**

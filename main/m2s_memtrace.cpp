@@ -1,3 +1,6 @@
+// Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656
+// M2S-ID: k.goraczko@gmail.com-E6A73471B08B
+
 // Matter2Supla S7.17 RC3.3 - low-overhead failed-allocation trace + worker telemetry.
 // This module DOES NOT register a new allocation callback. The patcher
 // attaches m2s_memtrace_record() to the already registered existing hook.

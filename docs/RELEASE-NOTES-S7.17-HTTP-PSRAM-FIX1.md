@@ -1,3 +1,6 @@
+<!-- Stworzona za pomocą AI przez krzychunh k.goraczko@gmail.com 235656 -->
+<!-- M2S-ID: k.goraczko@gmail.com-4FCB351BBDB1 -->
+
 # Matter2Supla S7.17 — HTTP PSRAM FIX1 (kandydat do wydania)
 
 **Data:** 23.11.2026  
